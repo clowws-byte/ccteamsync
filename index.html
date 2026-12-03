@@ -494,6 +494,16 @@ table tbody tr:hover,table tr:hover td{background:rgba(139,123,255,.05)}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#d9cff0;border-radius:99px;border:2px solid transparent;background-clip:padding-box}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 
+.jobpick{position:relative;display:block}
+.jobpick .jp-in{width:100%;box-sizing:border-box;padding-right:28px;background:var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat right 10px center}
+.jp-list{position:fixed;z-index:1000;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.18);max-height:260px;overflow:auto;padding:4px;display:none}
+.jp-list.on{display:block}
+.jp-opt{padding:7px 10px;border-radius:7px;cursor:pointer;font-size:13.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jp-opt.none{color:var(--muted)}
+.jp-opt.act{background:var(--accent-soft)}
+.jp-opt.sel{font-weight:600}
+.jp-opt mark{background:none;color:var(--accent);font-weight:600}
+.jp-empty{padding:10px;color:var(--muted);font-size:13px;text-align:center}
 </style>
 </head>
 <body>
@@ -698,7 +708,7 @@ table tbody tr:hover,table tr:hover td{background:rgba(139,123,255,.05)}
         <label class="fl">Start<input type="time" name="start" required step="900"></label>
         <label class="fl">End<input type="time" name="end" required step="900"></label>
       </div>
-      <label class="fl">Client job<select name="jobId"></select></label>
+      <label class="fl">Client job<span class="jobpick"><input type="text" class="jp-in" autocomplete="off" spellcheck="false" placeholder="Type to search client or job…" role="combobox" aria-autocomplete="list" aria-expanded="false"><select name="jobId" hidden tabindex="-1"></select></span></label>
       <label class="fl">Status<select name="status">
         <option value="planned">Planned</option><option value="progress">In progress</option>
         <option value="done">Done</option><option value="blocked">Blocked</option><option value="cancelled" id="optCancelled">Cancelled</option></select></label>
@@ -3051,6 +3061,7 @@ function openTask(item, preset={}, override={}){
   $("#dupTask").style.display = item && canEd ? "" : "none";
   f.querySelector("[type=submit]").style.display = canEd ? "" : "none";
   f.querySelectorAll("input,select,textarea").forEach(el => el.disabled = !canEd);
+  syncJobPick();
   $("#taskErr").textContent = override.askReason ? "What's blocking you? Add a note so your manager can help." : "";
   $("#taskErr").style.color = override.askReason ? "var(--warn)" : "";
   $("#taskScrim").classList.add("on");
@@ -3093,7 +3104,7 @@ $("#delTask").addEventListener("click", async () => {
   try { await commit("items", editingItem.id, null); $("#taskScrim").classList.remove("on"); toast(state.isOwner ? "Task deleted — restore it from the Log book" : "Task deleted"); } catch(_) {}
 });
 $("#dupTask").addEventListener("click", () => { const src = editingItem; $("#taskScrim").classList.remove("on"); openTask(null, {}); const f = $("#taskForm");
-  ["title","memberId","category","start","end","notes","jobId"].forEach(k => f[k].value = src[k] ?? ""); f.date.value = ymd(addDays(parse(src.date),1)); $("#taskTitle").textContent = "Duplicate task"; });
+  ["title","memberId","category","start","end","notes","jobId"].forEach(k => f[k].value = src[k] ?? ""); f.date.value = ymd(addDays(parse(src.date),1)); $("#taskTitle").textContent = "Duplicate task"; syncJobPick(); });
 
 // ---------- member modal ----------
 let editingMember = null, pickedColor = COLORS[0];
@@ -3404,9 +3415,63 @@ document.addEventListener("click", e => {
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".scrim.on").forEach(s => s.id!=="cfmScrim" && s.classList.remove("on")); });
 setInterval(() => { if (["timeline","dashboard","mine"].includes(state.view) && !document.querySelector(".scrim.on")) render(); }, 60000);
 
+// ---------- searchable client-job picker (hidden <select name="jobId"> stays the source of truth) ----------
+const jobPick = (() => {
+  const sel = $("#taskForm").jobId, inp = $("#taskForm .jp-in");
+  const list = document.createElement("div"); list.className = "jp-list"; list.setAttribute("role","listbox"); document.body.appendChild(list);
+  let shown = [], act = -1;
+  const textOf = o => o ? o.textContent : "";
+  const sync = () => { inp.value = sel.value ? textOf(sel.selectedOptions[0]) : ""; };
+  const hl = (t, words) => { const lo = t.toLowerCase(), m = new Array(t.length).fill(false);
+    words.forEach(w => { let i = lo.indexOf(w); while (i > -1) { for (let k = i; k < i + w.length; k++) m[k] = true; i = lo.indexOf(w, i + 1); } });
+    let h = "", on = false; for (let k = 0; k < t.length; k++) { if (m[k] !== on) { h += on ? "</mark>" : "<mark>"; on = m[k]; } h += esc(t[k]); } return h + (on ? "</mark>" : ""); };
+  const place = () => { const r = inp.getBoundingClientRect(), below = innerHeight - r.bottom - 8, above = r.top - 8;
+    list.style.left = r.left + "px"; list.style.width = r.width + "px";
+    if (below < 180 && above > below) { list.style.top = ""; list.style.bottom = (innerHeight - r.top + 4) + "px"; list.style.maxHeight = Math.min(260, above) + "px"; }
+    else { list.style.bottom = ""; list.style.top = (r.bottom + 4) + "px"; list.style.maxHeight = Math.min(260, below) + "px"; } };
+  const draw = () => {
+    const q = inp.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
+    const filtering = words.length && !(sel.value && inp.value === textOf(sel.selectedOptions[0]));
+    const opts = [...sel.options];
+    shown = filtering ? opts.filter(o => o.value && words.every(w => o.textContent.toLowerCase().includes(w))) : opts;
+    if (filtering) shown.unshift(opts[0]);
+    act = Math.max(0, shown.findIndex(o => o.value === sel.value)); if (filtering) act = shown.length > 1 ? 1 : 0;
+    list.innerHTML = shown.map((o,i) => `<div class="jp-opt${o.value ? "" : " none"}${o.value === sel.value ? " sel" : ""}${i === act ? " act" : ""}" role="option" data-i="${i}">${filtering && o.value ? hl(o.textContent, words) : esc(o.textContent)}</div>`).join("")
+      + (filtering && shown.length === 1 ? `<div class="jp-empty">No jobs match “${esc(inp.value.trim())}”</div>` : "");
+    scrollAct();
+  };
+  const scrollAct = () => { const el = list.querySelector(".jp-opt.act"); if (el) el.scrollIntoView({block:"nearest"}); };
+  const setAct = i => { if (!shown.length) return; act = (i + shown.length) % shown.length; list.querySelectorAll(".jp-opt").forEach((el,k) => el.classList.toggle("act", k === act)); scrollAct(); };
+  const open = () => { if (inp.disabled) return; draw(); place(); list.classList.add("on"); inp.setAttribute("aria-expanded","true"); };
+  const close = () => { list.classList.remove("on"); inp.setAttribute("aria-expanded","false"); };
+  const pick = o => { if (!o) return; sel.value = o.value; sel.dispatchEvent(new Event("change", {bubbles:true})); sync(); close(); };
+  let justFocused = false;
+  inp.addEventListener("focus", () => { open(); inp.select(); justFocused = true; });
+  inp.addEventListener("mouseup", e => { if (justFocused) { e.preventDefault(); justFocused = false; } });
+  inp.addEventListener("click", () => { if (!list.classList.contains("on")) { open(); inp.select(); } });
+  inp.addEventListener("input", () => { justFocused = false; if (!list.classList.contains("on")) { place(); list.classList.add("on"); } draw(); });
+  inp.addEventListener("blur", () => { close(); sync(); });
+  inp.addEventListener("keydown", e => {
+    const on = list.classList.contains("on");
+    if (e.key === "ArrowDown") { e.preventDefault(); on ? setAct(act + 1) : open(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); on ? setAct(act - 1) : open(); }
+    else if (e.key === "Enter") { if (on) { e.preventDefault(); pick(shown[act]); } }
+    else if (e.key === "Escape") { if (on) { e.preventDefault(); e.stopPropagation(); close(); sync(); } }
+    else if (e.key === "Tab") { if (on && inp.value !== textOf(sel.selectedOptions[0]) && inp.value.trim() && shown[act]) pick(shown[act]); }
+  });
+  list.addEventListener("mousedown", e => e.preventDefault());
+  list.addEventListener("click", e => { const el = e.target.closest(".jp-opt"); if (el) pick(shown[+el.dataset.i]); });
+  list.addEventListener("mousemove", e => { const el = e.target.closest(".jp-opt"); if (el && +el.dataset.i !== act) setAct(+el.dataset.i); });
+  addEventListener("scroll", e => { if (list.classList.contains("on") && !list.contains(e.target)) place(); }, true);
+  addEventListener("resize", () => { if (list.classList.contains("on")) place(); });
+  return { sync, close };
+})();
+function syncJobPick(){ jobPick.close(); jobPick.sync(); }
+
 const h0 = location.hash.slice(1); if (VIEWS.includes(h0)) state.view = h0;
 init();
 })();
+
 </script>
 </body>
 </html>
