@@ -1769,7 +1769,7 @@ function filteredJobs(){
   return state.jobs.filter(j => (!JF.stage.length || JF.stage.includes(j.stage || "todo")) && inDue(j, JF.due) &&
       (!JF.branch.length || JF.branch.includes(j.branch || "__none")) && (!JF.type.length || JF.type.includes(j.type)) && (!JF.client.length || JF.client.includes(j.client)) &&
       (!JF.prep.length || JF.prep.includes(j.preparerId)) && (!JF.rev.length || JF.rev.includes(j.reviewerId)) && (!JF.ya.length || JF.ya.includes(j.ya)) &&
-      (!q || q.split(/\s+/).every(w => [j.ticket, j.branch, BRANCH_NAME[j.branch], j.client, j.type, j.ya && "ya" + j.ya, j.ya, j.notes, memberName(j.preparerId), memberName(j.reviewerId), STAGES[j.stage]].join(" ").toLowerCase().includes(w))))
+      (!q || q.split(/\s+/).every(w => [j.ticket, j.oldTicket, j.branch, BRANCH_NAME[j.branch], j.client, j.type, j.ya && "ya" + j.ya, j.ya, j.notes, memberName(j.preparerId), memberName(j.reviewerId), STAGES[j.stage]].join(" ").toLowerCase().includes(w))))
     .sort((a,b) => jobClosed(a) - jobClosed(b) || (a.stage === "cancelled") - (b.stage === "cancelled") || String(a.dueDate || "9999").localeCompare(String(b.dueDate || "9999")));
 }
 function renderJobs(){
@@ -1819,7 +1819,7 @@ function openJob(j, preset = {}){
   f.preparerId.onchange = () => { fillReviewers(j ? undefined : ""); if (!f.branch.value) { const b = memberById(f.preparerId.value)?.branch || (state.directory || []).find(d => d.id === f.preparerId.value)?.branch; if (b) f.branch.value = b; } };
   $("#clientList").innerHTML = [...new Set(state.allJobs.map(x => x.client).filter(Boolean))].sort().map(c => `<option value="${esc(c)}">`).join("");
   $("#jobTitle").textContent = j ? (canEd ? "Edit client job" : "Client job") : "New client job";
-  $("#jobTicket").style.display = ""; $("#jobTicket").innerHTML = j?.ticket ? `🎫 Ticket no. <b>${esc(j.ticket)}</b>` : `🎫 Ticket no. <span class="muted">will be given automatically when you save</span>`;
+  $("#jobTicket").style.display = ""; $("#jobTicket").innerHTML = j?.ticket ? `🎫 Ticket no. <b>${esc(j.ticket)}</b>${j.oldTicket ? ` <span class="muted">(was ${esc(j.oldTicket)})</span>` : ""}` : `🎫 Ticket no. <span class="muted">will be given automatically when you save (CCT-Branch-Year-No., so pick a branch)</span>`;
   $("#delJob").style.display = j && canEd && canDeleteWork() ? "" : "none";
   $("#cancelJob").style.display = j && canEd && canCancelJob() && j.stage !== "cancelled" ? "" : "none";
   const ojc = $("#optJobCancelled"); ojc.hidden = ojc.disabled = !(canCancelJob() || j?.stage === "cancelled");
@@ -2418,7 +2418,7 @@ function jobTimeHtml(j){
 function sumJobs(){
   const ty = $("#sumType").value, br = $("#sumBranch").value, ya = $("#sumYA").value, closed = $("#sumClosed").checked, q = $("#sumQ").value.trim().toLowerCase();
   return state.jobs.filter(j => (!ty || j.type === ty) && (!br || j.branch === br) && (!ya || j.ya === ya) && (closed || !jobClosed(j))
-    && (!q || [j.ticket, j.client, j.type, j.branch, memberName(j.preparerId), memberName(j.reviewerId)].join(" ").toLowerCase().includes(q)))
+    && (!q || [j.ticket, j.oldTicket, j.client, j.type, j.branch, memberName(j.preparerId), memberName(j.reviewerId)].join(" ").toLowerCase().includes(q)))
     .sort((a, b) => String(a.branch || "~").localeCompare(String(b.branch || "~")) || String(a.client).localeCompare(String(b.client)));
 }
 function fillSumFilters(){
