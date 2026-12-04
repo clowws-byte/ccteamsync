@@ -658,8 +658,8 @@ table tbody tr:hover,table tr:hover td{background:rgba(139,123,255,.05)}
       <div class="admbulk" id="admBulk"></div>
       <div class="bd" style="overflow-x:auto"><table class="admt" id="admTable"></table></div>
       <div class="legend">
-        <span><b>Head of Division › Senior Manager › Manager › Assistant Manager › Senior › Associate</b> — each person sees and schedules everyone below them in the reporting line</span>
-        <span><b>Senior / Associate</b> — also see teammates with the same manager (unless set to “Own only”)</span>
+        <span><b>Head of Division › Senior Manager › Manager › Assistant Manager › Senior › Associate › Intern</b> — each person sees and schedules everyone below them in the reporting line</span>
+        <span><b>Senior / Associate / Intern</b> — also see teammates with the same manager (unless set to “Own only”)</span>
         <span><b>View only</b> — can look but not change anything</span>
         <span>Every change here is recorded in the Log book.</span>
       </div>
@@ -992,10 +992,10 @@ state.date.setHours(0,0,0,0);
 const raw = { members: [], items: [], pmembers: [], pitems: [], jobs: [] };
 
 // ---------- role ladder ----------
-const ROLES = [["director","Administrator"],["hod","Head of Division"],["sm","Senior Manager"],["manager","Manager"],["am","Assistant Manager"],["senior","Senior"],["associate","Associate"]];
+const ROLES = [["director","Administrator"],["hod","Head of Division"],["sm","Senior Manager"],["manager","Manager"],["am","Assistant Manager"],["senior","Senior"],["associate","Associate"],["intern","Intern"]];
 const ROLE_LABEL = Object.fromEntries(ROLES); ROLE_LABEL.staff = "Associate";
 const normAccess = a => (!a || a === "staff") ? "associate" : a;
-const rank = a => ({ director: 0, hod: 1, sm: 2, manager: 3, am: 4, senior: 5 })[a] ?? 6;
+const rank = a => ({ director: 0, hod: 1, sm: 2, manager: 3, am: 4, senior: 5, associate: 6, intern: 7 })[a] ?? 6;
 const isMgmt = a => a === "hod" || a === "sm" || a === "manager" || a === "am";
 const roleLabel = a => ROLE_LABEL[a] || "Associate";
 const roleOptions = sel => ROLES.slice(1).map(([v, l]) => `<option value="${v}" ${normAccess(sel) === v ? "selected" : ""}>${l}</option>`).join("");
@@ -1013,7 +1013,7 @@ const ACCESS_ITEMS = [
   ["Functions", "f_newtask", "+ New task"], ["Functions", "f_newjob", "+ New job"], ["Functions", "f_upload", "Upload jobs (Excel)"],
   ["Functions", "f_export", "Export to Excel"], ["Functions", "f_outstanding", "Outstanding list"], ["Functions", "f_timesheet", "Timesheet download"],
   ["Functions", "f_canceljob", "Cancel job"]];
-const ACCESS_ROLES = ROLES.slice(1);   // HOD … Associate
+const ACCESS_ROLES = ROLES.slice(1);   // HOD … Intern
 function accessDefault(key, r){ if (key === "team") return isMgmt(r); return true; }
 function canUse(key){
   if (state.isOwner) return true;
@@ -1051,7 +1051,7 @@ const RIGHTS = [["view","View only"],["edit","Can edit"],["full","Full access (s
 const rightOf = m => m?.isAdmin ? "full" : m?.canEdit === false ? "view" : "edit";
 const rightPatch = r => r === "full" ? { canEdit: true, isAdmin: true } : r === "view" ? { canEdit: false, isAdmin: false } : { canEdit: true, isAdmin: false };
 const rightOptions = sel => RIGHTS.filter(([v]) => v !== "full" || state.fullAccessReady || sel === "full").map(([v, l]) => `<option value="${v}" ${sel === v ? "selected" : ""}>${l}</option>`).join("");
-const roleRights = () => ({ hod: "edit", sm: "edit", manager: "edit", am: "edit", senior: "edit", associate: "edit", ...(state.roleRights || {}) });
+const roleRights = () => ({ hod: "edit", sm: "edit", manager: "edit", am: "edit", senior: "edit", associate: "edit", intern: "edit", ...(state.roleRights || {}) });
 const hasReports = id => !!id && state.allMembers.some(x => x.managerId === id && !x.private);
 
 // ---------- data layer (Supabase) ----------
@@ -2401,7 +2401,7 @@ async function downloadOutstanding(kind){
 
 // ---------- Summary page: job status matrix + time by job by level ----------
 state.sumMode = state.sumMode || "status";
-const LEVELS = [["associate","Associate"],["senior","Senior"],["am","Assistant Manager"],["manager","Manager"],["sm","Senior Manager"],["hod","Head of Division"],["director","Administrator"]];
+const LEVELS = [["intern","Intern"],["associate","Associate"],["senior","Senior"],["am","Assistant Manager"],["manager","Manager"],["sm","Senior Manager"],["hod","Head of Division"],["director","Administrator"]];
 const SUM_STAGES = [["todo","Not started"],["prep","WIP"],["review","In review"],["draft","Draft sent"],["invoicing","Invoicing"],["done","Submitted / filed"],["changes","Changes requested"],["cancelled","Cancelled"]];
 const levelOf = id => { const m = memberById(id) || (state.directory || []).find(d => d.id === id); return m ? (m.private ? "director" : normAccess(m.access)) : "associate"; };
 function jobTime(j){
