@@ -43,7 +43,7 @@ nav.tabs button.on{background:var(--panel);color:var(--ink);box-shadow:var(--sha
 select.f{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:6px 8px}
 .notice{padding:8px 20px;font-size:13px;background:#fff7e6;color:#8a5300;border-bottom:1px solid #f5deb3;display:none}
 @media (prefers-color-scheme:dark){.notice{background:#2b2210;color:#f2c36b;border-color:#4a3a17}}
-main{padding:20px;max-width:1500px;margin:0 auto}
+main{padding:20px clamp(20px,2vw,40px);max-width:none;margin:0 auto}
 .view{display:none}.view.on{display:block}
 .grid{display:grid;gap:16px}
 .kpis{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
