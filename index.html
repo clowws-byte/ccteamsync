@@ -340,6 +340,9 @@ input.txt{border:1px solid var(--line);border-radius:8px;padding:6px 10px;backgr
 .tabbadge{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:#ff5a6e;color:#fff;font-size:11px;line-height:18px;margin-left:3px;animation:pop .4s var(--bounce,ease)}
 .pendrow td{background:rgba(255,194,75,.08)}
 .rolerights{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:8px}
+.autojobs{display:grid;gap:6px;margin-top:8px}
+.aj-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+.aj-b{min-width:170px}.aj-row select.f{width:auto}.aj-d{display:inline-flex;gap:6px;align-items:center}.aj-d[hidden]{display:none}.aj-d input.f{width:auto}
 .rolerights label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--muted)}
 .reqrow{display:grid;grid-template-columns:1.6fr 1fr 1fr 1.2fr auto auto;gap:8px;align-items:center;margin-top:10px;padding:8px;border-radius:12px;background:rgba(255,255,255,.65)}
 @media (max-width:860px){.reqrow{grid-template-columns:1fr 1fr}}
@@ -1043,6 +1046,25 @@ async function setAccess(key, r, on){
 const BRANCHES = [["KN01","Kuantan"],["KT01","Kuala Terengganu"],["PG01","Penang"],["TP01","Taiping"],["IP01","Ipoh"],["HQ01","Headquarter"],["HQ02","Headquarter"],["HQ03","Headquarter"],
   ["CS01","Cheras Selatan"],["PI01","Pandan Indah"],["KP01","Kepong"],["NS01","Seremban 1"],["NS02","Seremban 2"],["LK01","Lukut"],["MK01","Melaka"],["BP01","Batu Pahat"],["JB01","Johor Bahru"],["SB01","Sabah"],["LB01","Labuan"]];
 const BRANCH_NAME = Object.fromEntries(BRANCHES);
+// Auto-created jobs from the Jun FYE dashboard: per-branch switch (HQ, KP, PI on by default; others off until you set a period)
+const AUTO_DEFAULT_ON = c => /^(HQ|KP|PI)/.test(c);
+const autoRule = c => ({ mode: AUTO_DEFAULT_ON(c) ? "on" : "off", from: "", to: "", ...((state.autoJobs || {}).branches?.[c] || {}) });
+function autoStatus(c){
+  const r = autoRule(c), t = ymd(new Date());
+  if (r.mode === "on") return `<span class="pill st-done">On</span>`;
+  if (r.mode === "off") return `<span class="pill st-planned">Off</span>`;
+  if (!r.from && !r.to) return `<span class="pill st-blocked">Set the dates</span>`;
+  if (r.from && t < r.from) return `<span class="pill stg-review">Starts ${esc(parse(r.from).toLocaleDateString(undefined,{day:"numeric",month:"short"}))}</span>`;
+  if (r.to && t > r.to) return `<span class="pill st-planned">Ended</span>`;
+  return `<span class="pill st-done">On now</span>`;
+}
+function autoJobsCard(){
+  return `<div class="card" style="padding:12px 14px;margin-bottom:12px;box-shadow:none;background:var(--soft)"><b>Auto-create jobs from the Jun FYE dashboard</b> <span class="muted" style="font-size:12px">— when a case's Tax Status is moved to WIP, a Form C job is created here for the preparer's branch, but only while that branch is on. Changes apply straight away.</span>
+    <div class="autojobs">${BRANCHES.map(([c, n]) => { const r = autoRule(c); return `<div class="aj-row"><span class="aj-b"><b>${c}</b> ${esc(n)}</span>
+      <select class="f" data-autojob-mode="${c}"><option value="on" ${r.mode === "on" ? "selected" : ""}>Always on</option><option value="period" ${r.mode === "period" ? "selected" : ""}>On between dates</option><option value="off" ${r.mode === "off" ? "selected" : ""}>Off</option></select>
+      <span class="aj-d" ${r.mode === "period" ? "" : "hidden"}><input type="date" class="f" data-autojob-from="${c}" value="${esc(r.from)}" title="From"> to <input type="date" class="f" data-autojob-to="${c}" value="${esc(r.to)}" title="To"></span>
+      ${autoStatus(c)}</div>`; }).join("")}</div></div>`;
+}
 const branchLabel = c => c ? `${c} · ${BRANCH_NAME[c] || ""}` : "";
 const branchOptions = (sel, empty = "— Branch —") => `<option value="">${empty}</option>` + BRANCHES.map(([c, n]) => `<option value="${c}" ${sel === c ? "selected" : ""}>${c} · ${n}</option>`).join("");
 const branchTag = c => c ? `<span class="btag" title="${esc(BRANCH_NAME[c] || "")}">${esc(c)}</span>` : "";
@@ -1163,8 +1185,8 @@ async function loadAll(){
   raw.jobs = j;
   try { const { data: dir } = await sb.rpc("staff_directory"); state.directory = dir || []; } catch(_) { state.directory = []; }
   await loadTimesheets();
-  try { const { data: cf } = await sb.from("config").select("id,data").in("id", ["roleRights", "features", "tabAccess"]);
-    const by = Object.fromEntries((cf || []).map(r => [r.id, r.data])); state.roleRights = by.roleRights || {}; state.accessCfg = by.tabAccess || {}; state.fullAccessReady = !!by.features?.fullAccess; } catch(_) {}
+  try { const { data: cf } = await sb.from("config").select("id,data").in("id", ["roleRights", "features", "tabAccess", "autoJobs"]);
+    const by = Object.fromEntries((cf || []).map(r => [r.id, r.data])); state.roleRights = by.roleRights || {}; state.autoJobs = by.autoJobs || {}; state.accessCfg = by.tabAccess || {}; state.fullAccessReady = !!by.features?.fullAccess; } catch(_) {}
   identify(); derive();
   await loadLog();
 }
@@ -2816,7 +2838,7 @@ function renderSignInCard(){
   el.innerHTML = `<div class="hd"><h3>Sign-in &amp; passwords</h3></div><div class="bd">
     ${pendingCard()}
     ${state.isOwner ? `<div class="card" style="padding:12px 14px;margin-bottom:12px;box-shadow:none;background:var(--soft)"><b>Default rights by role</b> <span class="muted" style="font-size:12px">— applied automatically when you approve someone or change their role. You can still change any one person's rights in the table below.</span>
-      <div class="rolerights">${ROLES.slice(1).map(([v, l]) => `<label>${l}<select class="f" data-roleright="${v}">${rightOptions(roleRights()[v])}</select></label>`).join("")}</div></div>` : ""}
+      <div class="rolerights">${ROLES.slice(1).map(([v, l]) => `<label>${l}<select class="f" data-roleright="${v}">${rightOptions(roleRights()[v])}</select></label>`).join("")}</div></div>${autoJobsCard()}` : ""}
     ${reqs.length ? `<div class="nudge" style="margin-bottom:12px"><b>${reqs.length} password reset request${reqs.length>1?"s":""}</b>${reqs.map(m => `<div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">${esc(m.name)} (${esc(m.userId || "no email")}) · ${esc(new Date(m.resetRequested).toLocaleString(undefined,{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}))} <button class="btn" data-adm-temp="${esc(m.id)}">Issue temporary password</button></div>`).join("")}</div>` : ""}
     <div class="signin-grid">
       <div><div class="k-l">How sign-in works</div>
@@ -3303,6 +3325,13 @@ document.addEventListener("change", e => {
   } else if (t.matches("[data-roleright]")) {
     const next = { ...roleRights(), [t.dataset.roleright]: t.value };
     sb.from("config").upsert({ id: "roleRights", data: next }).then(({ error }) => { if (error) return toast("Couldn't save: " + error.message); state.roleRights = next; toast(`${roleLabel(t.dataset.roleright)} → ${Object.fromEntries(RIGHTS)[t.value]}`); });
+  } else if (t.matches("[data-autojob-mode],[data-autojob-from],[data-autojob-to]")) {
+    const c = t.dataset.autojobMode || t.dataset.autojobFrom || t.dataset.autojobTo;
+    const r = autoRule(c);
+    if (t.dataset.autojobMode) r.mode = t.value; else if (t.dataset.autojobFrom) r.from = t.value; else r.to = t.value;
+    if (r.from && r.to && r.to < r.from) { toast("The end date is before the start date"); renderSignInCard(); return; }
+    const next = { ...(state.autoJobs || {}), branches: { ...((state.autoJobs || {}).branches || {}), [c]: r } };
+    sb.from("config").upsert({ id: "autoJobs", data: next }).then(({ error }) => { if (error) { toast("Couldn't save: " + error.message); return renderSignInCard(); } state.autoJobs = next; renderSignInCard(); toast(`${c} auto-jobs: ${r.mode === "on" ? "always on" : r.mode === "off" ? "off" : "on between dates"}`); });
   } else if (t.matches("[data-req-role]")) {
     const r = document.querySelector(`[data-req-rights="${CSS.escape(t.dataset.reqRole)}"]`); if (r) r.value = roleRights()[t.value] || "edit";
   } else if (t.matches("[data-adm-bulk]")) {
