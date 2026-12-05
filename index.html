@@ -2839,7 +2839,7 @@ function renderSignInCard(){
     ${pendingCard()}
     ${state.isOwner ? `<div class="card" style="padding:12px 14px;margin-bottom:12px;box-shadow:none;background:var(--soft)"><b>Default rights by role</b> <span class="muted" style="font-size:12px">— applied automatically when you approve someone or change their role. You can still change any one person's rights in the table below.</span>
       <div class="rolerights">${ROLES.slice(1).map(([v, l]) => `<label>${l}<select class="f" data-roleright="${v}">${rightOptions(roleRights()[v])}</select></label>`).join("")}</div></div>${autoJobsCard()}` : ""}
-    ${reqs.length ? `<div class="nudge" style="margin-bottom:12px"><b>${reqs.length} password reset request${reqs.length>1?"s":""}</b>${reqs.map(m => `<div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">${esc(m.name)} (${esc(m.userId || "no email")}) · ${esc(new Date(m.resetRequested).toLocaleString(undefined,{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}))} <button class="btn" data-adm-temp="${esc(m.id)}">Issue temporary password</button></div>`).join("")}</div>` : ""}
+    ${reqs.length ? `<div class="nudge" style="margin-bottom:12px"><b>${reqs.length} password reset request${reqs.length>1?"s":""}</b>${reqs.map(m => `<div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">${esc(m.name)} (${esc(m.userId || "no email")}) · ${esc(new Date(m.resetRequested).toLocaleString(undefined,{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}))} <button class="btn" data-adm-temp="${esc(m.id)}">Issue temporary password</button><button class="btn" data-adm-resetdone="${esc(m.id)}" title="They can sign in again — remove this request">Mark as done</button></div>`).join("")}</div>` : ""}
     <div class="signin-grid">
       <div><div class="k-l">How sign-in works</div>
         <div style="font-size:13px;line-height:1.55">Everyone signs in with their <b>email address and password</b>. New people can click <b>Request access</b> on the sign-in page and set their own password — approve them above. Or add someone yourself: add their email (Edit), then click <b>Create login</b> and give them the temporary password. They choose their own password at first sign-in.
@@ -3411,6 +3411,11 @@ document.addEventListener("click", e => {
   const rs = t.closest("[data-restore]"); if (rs) { restoreEntry(rs.dataset.restore); return; }
   if (t.closest("[data-adm-add]")) { openMember(null); return; }
   const at = t.closest("[data-adm-temp]"); if (at) { issueTemp(state.allMembers.find(x => x.id === at.dataset.admTemp)); return; }
+  const rd = t.closest("[data-adm-resetdone]"); if (rd) {
+    const m = state.allMembers.find(x => x.id === rd.dataset.admResetdone); if (!m) return;
+    const { resetRequested, ...rest } = m; rd.disabled = true;
+    commit("members", m.id, rest).then(() => toast(`${m.name}'s reset request marked as done`)).catch(() => { rd.disabled = false; });
+    return; }
   if (t.closest("#acctBtn")) { $("#acct").classList.toggle("open"); return; }
   if (!t.closest("#acct")) $("#acct").classList.remove("open");
   if (t.closest("[data-signout]")) { $("#acct").classList.remove("open"); signOut(); return; }
