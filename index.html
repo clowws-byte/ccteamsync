@@ -962,7 +962,7 @@ const canDeleteWork = () => !!state.isOwner;
 // everyone you can assign work to: your own people first, then the rest of the firm (names only)
 function assignOptions(sel, mine, allowAdmin = false){
   const mineIds = new Set(mine.map(m => m.id));
-  const others = (state.directory || []).filter(d => !mineIds.has(d.id) && (allowAdmin || d.access !== "director"))
+  const others = (state.directory || []).filter(d => !mineIds.has(d.id) && !d.resigned && (allowAdmin || d.access !== "director"))
     .sort((a, b) => (b.access === "director") - (a.access === "director") || String(a.name).localeCompare(b.name));
   const lab = (n, b) => `${n}${b ? " · " + b : ""}`;
   return `<optgroup label="My team">${mine.map(m => `<option value="${esc(m.id)}" ${m.id === sel ? "selected" : ""}>${esc(m.private ? "You (Administrator)" : lab(m.name, m.branch))}</option>`).join("")}</optgroup>`
@@ -1118,7 +1118,7 @@ async function commit(kind, id, after, opts = {}){
 const FIELDS = {
   items: [["title","Task"],["memberId","Assigned to"],["jobId","Client job"],["date","Date"],["start","Start"],["end","End"],["status","Status"],["category","Type"],["notes","Notes"]],
   jobs: [["client","Client"],["type","Filing"],["ya","YA"],["dueDate","Planned completion"],["preparerId","Preparer"],["reviewerId","Reviewer"],["stage","Stage"],["notes","Notes"]],
-  members: [["name","Name"],["role","Job title"],["userId","Email"],["access","Access"],["managerId","Reports to"],["canEdit","Rights"],["isAdmin","Full access"],["branch","Branch"],["reviewers","Reviewers"],["seeTeam","Can see"],["loans","Loans"],["workStart","Hours from"],["workEnd","Hours to"],["private","Private"]],
+  members: [["name","Name"],["role","Job title"],["userId","Email"],["access","Access"],["managerId","Reports to"],["canEdit","Rights"],["isAdmin","Full access"],["branch","Branch"],["reviewers","Reviewers"],["seeTeam","Can see"],["loans","Loans"],["workStart","Hours from"],["workEnd","Hours to"],["private","Private"],["resignedAt","Resigned"]],
 };
 function fmtVal(k, v){
   if (k === "canEdit" && (v === undefined || v === null)) return "Can edit";
@@ -1291,7 +1291,7 @@ function treeBelow(id, all = state.allMembers){
   state.allMembers = [...raw.pmembers.map(m => ({ ...m, private: true })), ...raw.members.filter(m => !m.pending)];
   state.allItems = [...raw.pitems.map(i => ({ ...i, _priv: true })), ...raw.items];
   const vis = visibleIds(state.allMembers);
-  state.members = state.allMembers.filter(m => vis.has(m.id));
+  state.members = state.allMembers.filter(m => vis.has(m.id) && !m.resignedAt);
   state.items = state.allItems.filter(i => vis.has(i.memberId));
   state.allJobs = raw.jobs;
   state.jobs = raw.jobs;   // the database already limits this to jobs you may see (yours, your people's, and your team's tickets)
@@ -2920,7 +2920,7 @@ function renderAdmin(){
       <td><select data-adm="seeTeam" data-id="${esc(m.id)}" ${isMgmt(normAccess(m.access))?`disabled title="Management roles see everyone below them"`:""}><option value="1">Own + team</option><option value="0" ${m.seeTeam===false?"selected":""}>Own only</option></select></td>
       <td>${m.userId ? `<code>${esc(m.userId)}</code>` : `<span class="muted">No email yet</span>`}<div style="margin-top:3px">${pwStatus(m)}</div></td>
       <td>${m.uid ? '<span class="pill st-done">Can sign in</span>' : '<span class="muted">No login</span>'}</td>
-      <td><div class="acts"><button class="btn" data-edit-member="${esc(m.id)}">Edit</button>${!isMgmt(normAccess(m.access)) ? `<button class="btn" data-adm-lend="${esc(m.id)}">Lend</button>` : ""}<button class="btn" data-adm-reset="${esc(m.id)}" title="Back to Associate · Can edit · Own + team">Reset role</button>${m.uid?`<button class="btn" data-adm-unlink="${esc(m.id)}">Remove login</button>`:""}<button class="btn ${m.uid ? "" : "primary"}" data-adm-temp="${esc(m.id)}">${m.uid ? "Reset password" : "Create login"}</button><button class="btn danger" data-adm-remove="${esc(m.id)}">Remove</button></div></td></tr>`;
+      <td><div class="acts"><button class="btn" data-edit-member="${esc(m.id)}">Edit</button>${!isMgmt(normAccess(m.access)) ? `<button class="btn" data-adm-lend="${esc(m.id)}">Lend</button>` : ""}<button class="btn" data-adm-reset="${esc(m.id)}" title="Back to Associate · Can edit · Own + team">Reset role</button>${m.uid?`<button class="btn" data-adm-unlink="${esc(m.id)}">Remove login</button>`:""}<button class="btn ${m.uid ? "" : "primary"}" data-adm-temp="${esc(m.id)}">${m.uid ? "Reset password" : "Create login"}</button>${resignBtn(m)}<button class="btn danger" data-adm-remove="${esc(m.id)}">Remove</button></div></td></tr>`;
   }).join("") || `<tr><td colspan="11" class="empty">${state.allMembers.length ? "No users match the search" : "No users yet — click “+ Add user”."}</td></tr>`);
   const n = admSel.size;
   $("#admBulk").className = "admbulk" + (n ? " on" : "");
@@ -2968,7 +2968,44 @@ function reportsWarning(ids, newAccess){
   if (!newAccess) return "";
   const moving = state.allMembers.filter(x => x.managerId && ids.includes(x.managerId) && !ids.includes(x.id) && !x.private && rank(normAccess(x.access)) <= rank(normAccess(newAccess)));
   return moving.length ? ` ${moving.map(x => x.name).join(", ")} will move up to report to the next person above.` : "";
-}async function admRemove(ids){
+}
+// ---------- resign ----------
+function outstandingFor(id){
+  const tasks = state.allItems.filter(i => i.memberId === id && i.status !== "done" && i.status !== "cancelled");
+  const jobs = state.allJobs.filter(j => (j.preparerId === id || j.reviewerId === id) && !jobClosed(j));
+  return { tasks, jobs, n: tasks.length + jobs.length };
+}
+function resignBtn(m){
+  if (m.resignedAt) return `<span class="pill st-planned" title="Resigned">Resigned ${esc(parse(m.resignedAt).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"}))}</span><button class="btn" data-adm-reinstate="${esc(m.id)}">Reinstate</button>`;
+  const o = outstandingFor(m.id);
+  if (!o.n) return `<button class="btn" data-adm-resign="${esc(m.id)}" title="No outstanding tasks or jobs">Resign</button>`;
+  const why = [o.tasks.length ? `${o.tasks.length} task${o.tasks.length>1?"s":""} not done` : "", o.jobs.length ? `${o.jobs.length} client job${o.jobs.length>1?"s":""} still open` : ""].filter(Boolean).join(" and ");
+  return `<button class="btn" disabled title="Can't resign yet: ${esc(why)}. Finish, cancel or reassign them first.">Resign</button><div class="loantag" style="color:var(--warn,#b45309)">${esc(why)}</div>`;
+}
+async function admResign(id){
+  const m = state.allMembers.find(x => x.id === id); if (!m || m.private || m.resignedAt) return;
+  const o = outstandingFor(id);
+  if (o.n) { toast(`${m.name} still has outstanding work — finish, cancel or reassign it first`); return; }
+  const reports = state.allMembers.filter(x => x.managerId === id && !x.private && !x.resignedAt);
+  const newMgr = m.managerId && m.managerId !== id ? m.managerId : null;
+  if (!(await confirmBox(`Mark ${m.name} as resigned?`,
+    `${m.uid ? "Their login is removed so they can no longer sign in. " : ""}They disappear from schedules and "assign to" lists. Their past tasks, jobs and timesheets stay under their name.${reports.length ? ` ${reports.map(r => r.name).join(", ")} will report to ${newMgr ? memberName(newMgr) : "no one (reassign them in Functions)"} instead.` : ""} You can reinstate them later.`, "Mark as resigned"))) return;
+  const batch = uid();
+  try {
+    for (const r of reports) await commit("members", r.id, { ...r, managerId: newMgr }, { batch });
+    await commit("members", m.id, { ...m, resignedAt: ymd(new Date()) }, { batch, action: "update" });
+    if (m.uid) { try { await adminCall({ action: "delete_login", memberId: m.id }); authLog("pw_temp", `Login removed for ${m.userId} (resigned)`, m.id); } catch (e) { toast(e.message); } }
+    admSel.delete(m.id); queueReload("members");
+    toast(`${m.name} marked as resigned`);
+  } catch(_) {}
+}
+async function admReinstate(id){
+  const m = state.allMembers.find(x => x.id === id); if (!m || !m.resignedAt) return;
+  if (!(await confirmBox(`Reinstate ${m.name}?`, "They come back on schedules and in \"assign to\" lists. To let them sign in again, click Create login.", "Reinstate"))) return;
+  const { resignedAt, ...rest } = m;
+  try { await commit("members", m.id, rest); toast(`${m.name} reinstated`); } catch(_) {}
+}
+async function admRemove(ids){
   const list = ids.map(id => state.allMembers.find(m => m.id === id)).filter(m => m && !m.private);
   if (!list.length) return;
   const tasks = state.allItems.filter(i => list.some(m => m.id === i.memberId));
@@ -3175,7 +3212,7 @@ $("#memForm").addEventListener("submit", async e => {
   if (mins(data.workEnd) <= mins(data.workStart)) return $("#memErr").textContent = "Working hours end must be after start.";
   if (editingMember?.demo) data.demo = true;
   const id = editingMember?.id || uid();
-  if (editingMember) ["mustChange","tempExp","pwSet","resetRequested","revokedAt","loans","pending","requestedAt"].forEach(k => { if (editingMember[k] !== undefined) data[k] = editingMember[k]; });
+  if (editingMember) ["mustChange","tempExp","pwSet","resetRequested","revokedAt","loans","pending","requestedAt","resignedAt"].forEach(k => { if (editingMember[k] !== undefined) data[k] = editingMember[k]; });
   if (editingMember?.uid && normId(editingMember.userId) !== userId) {
     if (!userId) return $("#memErr").textContent = "This person has a login, so they need an email address.";
     try { await adminCall({ action: "rename", memberId: id, userId }); } catch (err) { return $("#memErr").textContent = err.message; }
@@ -3422,6 +3459,8 @@ document.addEventListener("click", e => {
     admApply([m.id], () => ({ ...RESET }), { confirmText: { title: `Reset ${m.name}'s role?`, text: `Back to the default: Associate · Can edit · Sees own + team. Their reporting line stays the same.${reportsWarning([m.id], "associate")}` }, yes: "Reset" }); return; }
   const au = t.closest("[data-adm-unlink]"); if (au) { removeLogins([au.dataset.admUnlink]); return; }
   const am = t.closest("[data-adm-remove]"); if (am) { admRemove([am.dataset.admRemove]); return; }
+  const ag = t.closest("[data-adm-resign]"); if (ag) { admResign(ag.dataset.admResign); return; }
+  const ai = t.closest("[data-adm-reinstate]"); if (ai) { admReinstate(ai.dataset.admReinstate); return; }
   if (t.closest("[data-adm-bulkreset]")) { const ids = [...admSel]; admApply(ids, () => ({ ...RESET }), { confirmText: { title: `Reset ${ids.length} user${ids.length>1?"s":""}?`, text: `Back to the default: Associate · Can edit · Sees own + team.${reportsWarning(ids, "associate")}` }, yes: "Reset" }); return; }
   if (t.closest("[data-adm-bulkunlink]")) { removeLogins([...admSel]); return; }
   if (t.closest("[data-adm-bulkremove]")) { admRemove([...admSel]); return; }
