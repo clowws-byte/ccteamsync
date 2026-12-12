@@ -1895,10 +1895,16 @@ function logCsv(){
 }
 
 // ---------- Multi-select filters & search ----------
-const F = { people: [], status: [], type: [], job: [], q: "", team: true };
+const F = { people: [], branch: [], status: [], type: [], job: [], q: "", team: true };
 // People filter: picking someone also shows everyone under them in the reporting line (if "include their team" is on)
 function teamOf(id){ return new Set([id, ...treeBelow(id)]); }
-function peopleSet(){ if (!F.people.length) return null; const out = new Set(); F.people.forEach(id => (F.team ? teamOf(id) : new Set([id])).forEach(x => out.add(x))); return out; }
+function peopleSet(){
+  if (!F.people.length && !F.branch.length) return null;
+  let out = null;
+  if (F.people.length) { out = new Set(); F.people.forEach(id => (F.team ? teamOf(id) : new Set([id])).forEach(x => out.add(x))); }
+  if (F.branch.length) { const inBr = new Set(state.members.filter(m => F.branch.includes(m.branch || "__none")).map(m => m.id)); out = out ? new Set([...out].filter(id => inBr.has(id))) : inBr; }
+  return out;
+}
 // people listed in reporting-line order, indented under their manager
 function memberTreeOptions(list){
   const ids = new Set(list.map(m => m.id)); const kids = {}; const roots = [];
@@ -1922,6 +1928,7 @@ const inDue = (j, sel) => !sel.length || sel.some(s => { const b = dueBucket(j);
 function schedOptions(){
   return {
     people: memberTreeOptions(sortedMembers()),
+    branch: BRANCHES.filter(([c]) => state.members.some(m => m.branch === c)).map(([c, n]) => [c, `${c} · ${n}`]).concat(state.members.some(m => !m.branch) ? [["__none", "No branch"]] : []),
     status: Object.entries(STATUS).concat([["leave","On leave"]]),
     type: [["work","Work"],["meeting","Meeting"],["leave","Leave / off"],["other","Other"]],
     job: [["__none","Not linked to a job"]].concat(state.jobs.slice().sort((a,b) => String(a.client).localeCompare(String(b.client))).map(j => [j.id, jobLabel(j)])),
@@ -1938,7 +1945,7 @@ function jobOptions(){
     ya: [...new Set(state.jobs.map(j => j.ya).filter(Boolean))].sort().reverse().map(y => [y, "YA " + y]),
   };
 }
-const SCHED_LABELS = { people: "People", status: "Status", type: "Type", job: "Client job" };
+const SCHED_LABELS = { people: "People", branch: "Branch", status: "Status", type: "Type", job: "Client job" };
 const JOB_LABELS = { stage: "Stage", branch: "Branch", due: "Planned completion", type: "Filing", client: "Client", prep: "Preparer", rev: "Reviewer", ya: "YA" };
 
 function msHtml(scope, key, label, options, sel){
@@ -1965,7 +1972,7 @@ function renderSchedBar(){
   const bar = $("#schedBar"); const show = ["dashboard","timeline","calendar"].includes(state.view) && state.members.length;
   bar.style.display = show ? "" : "none"; if (!show) return;
   const o = schedOptions();
-  ["people","job"].forEach(k => F[k] = F[k].filter(v => o[k].some(x => x[0] === v)));
+  ["people","branch","job"].forEach(k => F[k] = F[k].filter(v => o[k].some(x => x[0] === v)));
   const active = document.activeElement?.id === "schedQ";
   $("#schedMs").innerHTML = Object.keys(SCHED_LABELS).map(k => msHtml("s", k, SCHED_LABELS[k], o[k], F[k])).join("");
   if (!active) $("#schedQ").value = F.q;
@@ -1980,7 +1987,7 @@ function renderJobBar(){
   $("#jobChips").innerHTML = chipsHtml("j", JF, JOB_LABELS, o);
 }
 function countActive(scope){
-  if (scope === "s") return ["people","status","type","job"].filter(k => F[k].length).length + (F.q ? 1 : 0);
+  if (scope === "s") return ["people","branch","status","type","job"].filter(k => F[k].length).length + (F.q ? 1 : 0);
   return Object.keys(JOB_LABELS).filter(k => JF[k].length && !(k === "stage" && sameSet(JF[k], JF_DEFAULT_STAGE))).length + (JF.q ? 1 : 0);
 }
 // the predicates the views use
@@ -3273,7 +3280,7 @@ document.addEventListener("click", e => {
     fObj(scope)[k] = all.dataset.msAll ? o.map(x => x[0]) : []; saveFilters(); render(); return; }
   const cx = t.closest("[data-chip-x]"); if (cx) { const [scope, k] = cx.dataset.chipX.split(":"); fObj(scope)[k] = k === "q" ? "" : (scope === "j" && k === "stage" ? [] : []); if (k === "q") $(scope === "s" ? "#schedQ" : "#jobQ").value = ""; saveFilters(); render(); return; }
   const ca = t.closest("[data-clear-all]"); if (ca) { const scope = ca.dataset.clearAll;
-    if (scope === "s") Object.assign(F, { people: [], status: [], type: [], job: [], q: "" }); else Object.assign(JF, { stage: [...JF_DEFAULT_STAGE], type: [], client: [], prep: [], rev: [], due: [], ya: [], q: "" });
+    if (scope === "s") Object.assign(F, { people: [], branch: [], status: [], type: [], job: [], q: "" }); else Object.assign(JF, { stage: [...JF_DEFAULT_STAGE], type: [], client: [], prep: [], rev: [], due: [], ya: [], q: "" });
     $(scope === "s" ? "#schedQ" : "#jobQ").value = ""; openMs = null; saveFilters(); render(); return; }
   if (openMs && !t.closest(".ms")) { openMs = null; document.querySelectorAll(".ms.open").forEach(m => m.classList.remove("open")); }
 }, true);
