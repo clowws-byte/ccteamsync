@@ -328,7 +328,7 @@ input.txt{border:1px solid var(--line);border-radius:8px;padding:6px 10px;backgr
 .tsp table{width:100%;border-collapse:collapse;margin-bottom:12px;border:1.5px solid #1f2937}
 .tsp th{background:#daedf3;font-weight:700;padding:4px 6px;border:1px solid #9aa5b1;text-align:center}
 .tsp th.l{text-align:left}
-.tsp td{border:1px solid #9aa5b1;padding:3px 6px;height:18px}
+.tsp td{border:1px solid #9aa5b1;padding:3px 6px;height:18px;white-space:pre-line}
 .tsp td.c{text-align:center;white-space:nowrap}.tsp td.r{text-align:right;font-weight:700}.tsp td.n{color:#6b7280;width:22px}
 .tsp td.dt{text-align:center}
 .tsp table.day{table-layout:fixed}.tsp table.day td{overflow-wrap:anywhere}
@@ -699,7 +699,7 @@ table tbody tr:hover,table tr:hover td{background:rgba(139,123,255,.05)}
     <div class="hd"><h3 id="taskTitle">New task</h3><button type="button" class="btn icon" data-close>✕</button></div>
     <div class="bd">
       <div class="nudge" id="taskLocked" style="display:none;margin:0"><b>🔒 Locked</b>This week's timesheet has been signed off, so this task can no longer be changed.</div>
-      <label class="fl">Task<input name="title" required maxlength="120" placeholder="e.g. Client follow-up calls"></label>
+      <label class="fl">Task description<input name="title" required maxlength="120" placeholder="e.g. Prepare tax computation, client follow-up calls"></label>
       <div class="row2">
         <label class="fl">Assigned to<select name="memberId" required></select></label>
         <label class="fl">Type<select name="category">
@@ -711,8 +711,8 @@ table tbody tr:hover,table tr:hover td{background:rgba(139,123,255,.05)}
         <label class="fl">Start<input type="time" name="start" required step="900"></label>
         <label class="fl">End<input type="time" name="end" required step="900"></label>
       </div>
-      <label class="fl">Client job<span class="jobpick"><input type="text" class="jp-in" autocomplete="off" spellcheck="false" placeholder="Type to search client or job…" role="combobox" aria-autocomplete="list" aria-expanded="false"><select name="jobId" hidden tabindex="-1"></select></span></label>
-      <label class="fl"><span>Others <span style="font-weight:400">(non-client work, no job ID needed)</span></span><span class="jobpick"><input type="text" class="jp-in" id="otherIn" autocomplete="off" spellcheck="false" placeholder="Type to search, e.g. CP204, Collection…" role="combobox" aria-autocomplete="list" aria-expanded="false"><select name="other" hidden tabindex="-1"></select></span></label>
+      <label class="fl"><span>Client job <span style="color:var(--bad)">*</span> <span style="font-weight:400">(pick a client job or an Others item)</span></span><span class="jobpick"><input type="text" class="jp-in" autocomplete="off" spellcheck="false" placeholder="Type to search client or job…" role="combobox" aria-autocomplete="list" aria-expanded="false"><select name="jobId" hidden tabindex="-1"></select></span></label>
+      <label class="fl"><span>Others <span style="color:var(--bad)">*</span> <span style="font-weight:400">(non-client work, no job ID needed)</span></span><span class="jobpick"><input type="text" class="jp-in" id="otherIn" autocomplete="off" spellcheck="false" placeholder="Type to search, e.g. CP204, Collection…" role="combobox" aria-autocomplete="list" aria-expanded="false"><select name="other" hidden tabindex="-1"></select></span></label>
       <label class="fl">Status<select name="status">
         <option value="planned">Planned</option><option value="progress">In progress</option>
         <option value="done">Done</option><option value="blocked">Blocked</option><option value="cancelled" id="optCancelled">Cancelled</option></select></label>
@@ -2184,7 +2184,8 @@ async function buildTimesheetXlsx(ExcelJS, data){
       C(`D${rr}`, { formula: `IF(OR(B${rr}="",C${rr}=""),"",C${rr}-B${rr})`, result: x && x.start ? TS.rowMins(x) / 1440 : "" }, { ...st, h: "center", fmt: "[h]:mm" });
       C(`E${rr}`, x ? x.client || "" : "", { ...st, wrap: true, indent: 1 });
       ws.mergeCells(`F${rr}:H${rr}`); C(`F${rr}`, x ? x.desc || "" : "", { ...st, wrap: true, indent: 1 });
-      const lines = Math.max(1, Math.ceil(String(x ? x.client || "" : "").length / 36), Math.ceil(String(x ? x.desc || "" : "").length / 64)); ws.getRow(rr).height = Math.max(17, lines * 13 + 4); }
+      const nl = (t, w) => String(t || "").split("\n").reduce((n, p) => n + Math.max(1, Math.ceil(p.length / w)), 0);
+      const lines = Math.max(1, nl(x && x.client, 36), nl(x && x.desc, 64)); ws.getRow(rr).height = Math.max(17, lines * 13 + 4); }
     ws.mergeCells(`A${s}:A${e}`); const dc = C(`A${s}`, serial(day.date), { h: "center", fmt: "ddd, dd/mm/yyyy", wrap: true, font: { bold: true } });
     grid(s, 1, e, 8);
     // day total
@@ -2659,7 +2660,7 @@ function timesheetData(){
     days: days.map((ds, k) => {
       const list = mine.filter(i => i.date === ds).sort((a, b) => mins(a.start) - mins(b.start));
       const rows = list.map(i => { const j = jobById(i.jobId);
-        return { start: i.start, end: i.end, client: j ? j.client : i.category === "leave" ? (i.title || "Leave") : i.other ? "Others – " + i.other : "", desc: i.category === "leave" ? "" : (i.title || (j ? j.type : "")) + (j && j.ticket ? ` [${j.ticket}]` : "") }; });
+        return { start: i.start, end: i.end, client: j ? j.client + (j.ticket ? "\n" + j.ticket : "") : i.category === "leave" ? (i.title || "Leave") : i.other ? "Others – " + i.other : "", desc: i.category === "leave" ? "" : (i.title || (j ? j.type : "")) }; });
       const fullLeave = list.some(i => i.category === "leave" && mins(i.end) - mins(i.start) >= 6 * 60);
       const lunchTaken = list.some(i => mins(i.start) < 14 * 60 && mins(i.end) > 13 * 60);
       if (k < 5 && !fullLeave && !lunchTaken) {
@@ -3138,9 +3139,9 @@ function openTask(item, preset={}, override={}){
   ["title","memberId","category","date","start","end","status","notes"].forEach(k => f[k].value = v[k] ?? "");
   if (override.status) f.status.value = override.status;
   const jobOpts = state.jobs.filter(j => !jobClosed(j) || j.id === v.jobId).sort((a,b) => String(a.client).localeCompare(String(b.client)));
-  f.jobId.innerHTML = `<option value="">— Not linked to a client job</option>` + jobOpts.map(j => `<option value="${esc(j.id)}">${esc(jobLabel(j))}${j.dueDate ? " · due " + esc(parse(j.dueDate).toLocaleDateString(undefined,{day:"numeric",month:"short"})) : ""}</option>`).join("");
+  f.jobId.innerHTML = `<option value="">— None (pick an Others item below)</option>` + jobOpts.map(j => `<option value="${esc(j.id)}">${esc(jobLabel(j))}${j.dueDate ? " · due " + esc(parse(j.dueDate).toLocaleDateString(undefined,{day:"numeric",month:"short"})) : ""}</option>`).join("");
   f.jobId.value = (item ? item.jobId : preset.jobId) || "";
-  f.other.innerHTML = `<option value="">— None</option>` + OTHER_TASKS.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("");
+  f.other.innerHTML = `<option value="">— None (pick a Client job above)</option>` + OTHER_TASKS.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("");
   f.other.value = (item && !item.jobId && item.other) || "";
   // a task is either client work or "Others" work: picking one clears the other
   f.jobId.onchange = () => { if (f.jobId.value) { f.other.value = ""; otherPick.sync(); } };
@@ -3167,8 +3168,9 @@ $("#taskForm").addEventListener("submit", async e => {
   e.preventDefault();
   if (e.target.status.value === "cancelled" && editingItem?.status !== "cancelled" && !canCancelWork()) return $("#taskErr").textContent = "Only a manager or the Administrator can cancel a task."; const f = e.target;
   const data = { title: f.title.value.trim(), memberId: f.memberId.value, jobId: f.jobId.value || null, other: (!f.jobId.value && f.other.value) || null, category: f.category.value, date: f.date.value, start: f.start.value, end: f.end.value, status: f.status.value, notes: f.notes.value.trim() };
-  $("#taskErr").style.color = "";
-  if (!data.title) return $("#taskErr").textContent = "Give the task a name.";
+  $("#taskErr").style.color = ""; $("#taskErr").textContent = "";
+  if (!data.title) return $("#taskErr").textContent = "Please enter a task description.";
+  if (data.category !== "leave" && !data.jobId && !data.other) { $("#taskErr").textContent = "Please pick a Client job or an Others item — one of them is required."; f.querySelector(".jp-in").focus(); return; }
   if (mins(data.end) <= mins(data.start)) return $("#taskErr").textContent = "End time must be after the start time.";
   const forOther = !editingItem && !canEditFor(data.memberId) && (state.directory || []).some(d => d.id === data.memberId);
   if (!canEditFor(data.memberId) && !forOther) return $("#taskErr").textContent = "You can't schedule work for this person.";
