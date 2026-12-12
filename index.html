@@ -712,7 +712,7 @@ table tbody tr:hover,table tr:hover td{background:rgba(139,123,255,.05)}
         <label class="fl">End<input type="time" name="end" required step="900"></label>
       </div>
       <label class="fl">Client job<span class="jobpick"><input type="text" class="jp-in" autocomplete="off" spellcheck="false" placeholder="Type to search client or job…" role="combobox" aria-autocomplete="list" aria-expanded="false"><select name="jobId" hidden tabindex="-1"></select></span></label>
-      <label class="fl">Others <span style="font-weight:400">(non-client work)</span><select name="other"></select></label>
+      <label class="fl"><span>Others <span style="font-weight:400">(non-client work, no job ID needed)</span></span><span class="jobpick"><input type="text" class="jp-in" id="otherIn" autocomplete="off" spellcheck="false" placeholder="Type to search, e.g. CP204, Collection…" role="combobox" aria-autocomplete="list" aria-expanded="false"><select name="other" hidden tabindex="-1"></select></span></label>
       <label class="fl">Status<select name="status">
         <option value="planned">Planned</option><option value="progress">In progress</option>
         <option value="done">Done</option><option value="blocked">Blocked</option><option value="cancelled" id="optCancelled">Cancelled</option></select></label>
@@ -1315,7 +1315,7 @@ function pickDefaultView(){
 // ---------- selectors ----------
 const memberById = id => state.members.find(m => m.id === id);
 // non-client work a task can be linked to instead of a client job
-const OTHER_TASKS = ["CP204", "TAeF 3.0", "General Administrative"];
+const OTHER_TASKS = ["CP204", "TAeF 3.0", "Engagement & Termination", "Collection", "General Administrative"];
 const otherLabel = o => o ? `Others · ${o}` : "";
 const itemLinkLabel = i => jobLabel(jobById(i.jobId)) || otherLabel(i.other);
 const sortedMembers = () => [...state.members].sort((a,b) => (a.order??0)-(b.order??0) || String(a.name).localeCompare(b.name));
@@ -3126,8 +3126,8 @@ function openTask(item, preset={}, override={}){
   f.other.innerHTML = `<option value="">— None</option>` + OTHER_TASKS.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("");
   f.other.value = (item && !item.jobId && item.other) || "";
   // a task is either client work or "Others" work: picking one clears the other
-  f.jobId.onchange = () => { if (f.jobId.value) f.other.value = ""; };
-  f.other.onchange = () => { if (f.other.value) { f.jobId.value = ""; syncJobPick(); if (!f.title.value.trim()) f.title.value = f.other.value; } };
+  f.jobId.onchange = () => { if (f.jobId.value) { f.other.value = ""; otherPick.sync(); } };
+  f.other.onchange = () => { if (f.other.value) { f.jobId.value = ""; jobPick.sync(); if (!f.title.value.trim()) f.title.value = f.other.value; } };
   if (!item && preset.jobId) { const jb = jobById(preset.jobId); if (jb) f.title.value = `${jb.type} – ${jb.client}`; }
   f.repeat.value = "0";
   $("#repeatWrap").style.display = item ? "none" : "";
@@ -3509,8 +3509,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") document.que
 setInterval(() => { if (["timeline","dashboard","mine"].includes(state.view) && !document.querySelector(".scrim.on")) render(); }, 60000);
 
 // ---------- searchable client-job picker (hidden <select name="jobId"> stays the source of truth) ----------
-const jobPick = (() => {
-  const sel = $("#taskForm").jobId, inp = $("#taskForm .jp-in");
+const makePick = (sel, inp, noun) => {
   const list = document.createElement("div"); list.className = "jp-list"; list.setAttribute("role","listbox"); document.body.appendChild(list);
   let shown = [], act = -1;
   const textOf = o => o ? o.textContent : "";
@@ -3530,7 +3529,7 @@ const jobPick = (() => {
     if (filtering) shown.unshift(opts[0]);
     act = Math.max(0, shown.findIndex(o => o.value === sel.value)); if (filtering) act = shown.length > 1 ? 1 : 0;
     list.innerHTML = shown.map((o,i) => `<div class="jp-opt${o.value ? "" : " none"}${o.value === sel.value ? " sel" : ""}${i === act ? " act" : ""}" role="option" data-i="${i}">${filtering && o.value ? hl(o.textContent, words) : esc(o.textContent)}</div>`).join("")
-      + (filtering && shown.length === 1 ? `<div class="jp-empty">No jobs match “${esc(inp.value.trim())}”</div>` : "");
+      + (filtering && shown.length === 1 ? `<div class="jp-empty">No ${noun} match “${esc(inp.value.trim())}”</div>` : "");
     scrollAct();
   };
   const scrollAct = () => { const el = list.querySelector(".jp-opt.act"); if (el) el.scrollIntoView({block:"nearest"}); };
@@ -3558,8 +3557,10 @@ const jobPick = (() => {
   addEventListener("scroll", e => { if (list.classList.contains("on") && !list.contains(e.target)) place(); }, true);
   addEventListener("resize", () => { if (list.classList.contains("on")) place(); });
   return { sync, close };
-})();
-function syncJobPick(){ jobPick.close(); jobPick.sync(); }
+};
+const jobPick = makePick($("#taskForm").jobId, $("#taskForm .jp-in"), "jobs");
+const otherPick = makePick($("#taskForm").other, $("#otherIn"), "items");
+function syncJobPick(){ jobPick.close(); jobPick.sync(); otherPick.close(); otherPick.sync(); }
 
 const h0 = location.hash.slice(1); if (VIEWS.includes(h0)) state.view = h0;
 init();
