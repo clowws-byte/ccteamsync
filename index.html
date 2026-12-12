@@ -1116,7 +1116,7 @@ async function commit(kind, id, after, opts = {}){
   logChange({ action: opts.action || (!before ? "create" : !data ? "delete" : "update"), kind, id, before, after: data, batch: opts.batch || null });
 }
 const FIELDS = {
-  items: [["title","Task"],["memberId","Assigned to"],["jobId","Client job"],["date","Date"],["start","Start"],["end","End"],["status","Status"],["category","Type"],["notes","Notes"]],
+  items: [["title","Task"],["memberId","Assigned to"],["jobId","Client job"],["other","Others"],["date","Date"],["start","Start"],["end","End"],["status","Status"],["category","Type"],["notes","Notes"]],
   jobs: [["client","Client"],["type","Filing"],["ya","YA"],["dueDate","Planned completion"],["preparerId","Preparer"],["reviewerId","Reviewer"],["stage","Stage"],["notes","Notes"]],
   members: [["name","Name"],["role","Job title"],["userId","Email"],["access","Access"],["managerId","Reports to"],["canEdit","Rights"],["isAdmin","Full access"],["branch","Branch"],["reviewers","Reviewers"],["seeTeam","Can see"],["loans","Loans"],["workStart","Hours from"],["workEnd","Hours to"],["private","Private"],["resignedAt","Resigned"]],
 };
@@ -1313,6 +1313,10 @@ function pickDefaultView(){
 
 // ---------- selectors ----------
 const memberById = id => state.members.find(m => m.id === id);
+// non-client work a task can be linked to instead of a client job
+const OTHER_TASKS = ["CP204", "TAeF 3.0", "General Administrative"];
+const otherLabel = o => o ? `Others · ${o}` : "";
+const itemLinkLabel = i => jobLabel(jobById(i.jobId)) || otherLabel(i.other);
 const sortedMembers = () => [...state.members].sort((a,b) => (a.order??0)-(b.order??0) || String(a.name).localeCompare(b.name));
 const visibleMembers = () => { const ps = peopleSet(); return sortedMembers().filter(m => !ps || ps.has(m.id)); };
 const itemsOn = ds => state.items.filter(i => i.date === ds && memberById(i.memberId) && itemMatches(i))
@@ -1650,7 +1654,7 @@ function renderTimelineDay(){
       const cls = ["blk", i.status==="done"?"done":"", i.status==="cancelled"?"cancelled":"", i.status==="blocked"?"blocked":"", cf.has(i.id)?"conflict":"", i.category==="leave"?"leave":""].join(" ");
       const bg = i.category==="leave" ? "#9ca3af" : i.category==="meeting" ? shade(m.color) : m.color;
       const jb = jobById(i.jobId);
-      return `<div class="${cls}" data-item="${esc(i.id)}" title="${esc(i.title)} · ${esc(i.start)}–${esc(i.end)} · ${esc(STATUS[i.status])}${jb ? " · " + esc(jobLabel(jb)) : ""}" style="left:${l}%;width:${w}%;top:${5+laneOf[i.id]*laneH}px;height:${laneH-6}px;background:${esc(bg)}">
+      return `<div class="${cls}" data-item="${esc(i.id)}" title="${esc(i.title)} · ${esc(i.start)}–${esc(i.end)} · ${esc(STATUS[i.status])}${jb ? " · " + esc(jobLabel(jb)) : i.other ? " · " + esc(otherLabel(i.other)) : ""}" style="left:${l}%;width:${w}%;top:${5+laneOf[i.id]*laneH}px;height:${laneH-6}px;background:${esc(bg)}">
         <b>${esc(i.title)}</b><small>${esc(i.start)}–${esc(i.end)}${i.status!=="planned"?" · "+esc(STATUS[i.status]):""}</small></div>`;
     }).join("");
     const offShade = `<div style="position:absolute;top:0;bottom:0;left:0;width:${offL}%;background:var(--soft);opacity:.7;pointer-events:none"></div><div style="position:absolute;top:0;bottom:0;right:0;width:${offR}%;background:var(--soft);opacity:.7;pointer-events:none"></div>`;
@@ -1931,7 +1935,7 @@ function schedOptions(){
     branch: BRANCHES.filter(([c]) => state.members.some(m => m.branch === c)).map(([c, n]) => [c, `${c} · ${n}`]).concat(state.members.some(m => !m.branch) ? [["__none", "No branch"]] : []),
     status: Object.entries(STATUS).concat([["leave","On leave"]]),
     type: [["work","Work"],["meeting","Meeting"],["leave","Leave / off"],["other","Other"]],
-    job: [["__none","Not linked to a job"]].concat(state.jobs.slice().sort((a,b) => String(a.client).localeCompare(String(b.client))).map(j => [j.id, jobLabel(j)])),
+    job: [["__none","Not linked to a job"]].concat(OTHER_TASKS.map(o => ["other:" + o, otherLabel(o)])).concat(state.jobs.slice().sort((a,b) => String(a.client).localeCompare(String(b.client))).map(j => [j.id, jobLabel(j)])),
   };
 }
 function jobOptions(){
@@ -1995,8 +1999,8 @@ function itemMatches(i){
   const ps = peopleSet(); if (ps && !ps.has(i.memberId)) return false;
   if (F.type.length && !F.type.includes(i.category)) return false;
   if (F.status.length) { const st = i.category === "leave" ? "leave" : i.status; if (!F.status.includes(st)) return false; }
-  if (F.job.length) { const k = i.jobId && jobById(i.jobId) ? i.jobId : "__none"; if (!F.job.includes(k)) return false; }
-  if (F.q) { const j = jobById(i.jobId); const hay = [i.title, i.notes, memberById(i.memberId)?.name, j?.client, j?.type].join(" ").toLowerCase(); if (!F.q.toLowerCase().split(/\s+/).every(w => hay.includes(w))) return false; }
+  if (F.job.length) { const k = i.jobId && jobById(i.jobId) ? i.jobId : i.other ? "other:" + i.other : "__none"; if (!F.job.includes(k)) return false; }
+  if (F.q) { const j = jobById(i.jobId); const hay = [i.title, i.notes, memberById(i.memberId)?.name, j?.client, j?.type, i.other && "others " + i.other].join(" ").toLowerCase(); if (!F.q.toLowerCase().split(/\s+/).every(w => hay.includes(w))) return false; }
   return true;
 }
 function jobMatchesSched(j){
@@ -2306,7 +2310,7 @@ function osData(){
     .sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999") || a.client.localeCompare(b.client));
   const tasks = what === "jobs" ? [] : state.items.filter(i => i.category !== "leave" && i.category !== "meeting" && i.status !== "done" && i.status !== "cancelled" && i.date <= today && inSet(i.memberId) && (!br || inBr(jobById(i.jobId)) || (!i.jobId && memberById(i.memberId)?.branch === br)))
     .map(i => { const j = jobById(i.jobId); const age = Math.round((parse(today) - parse(i.date)) / 864e5);
-      return { date: i.date, age, staff: memberName(i.memberId), task: i.title || "", client: j ? j.client : "", ticket: j?.ticket || "", status: STATUS[i.status] || i.status, notes: i.notes || "" }; })
+      return { date: i.date, age, staff: memberName(i.memberId), task: i.title || "", client: j ? j.client : otherLabel(i.other), ticket: j?.ticket || "", status: STATUS[i.status] || i.status, notes: i.notes || "" }; })
     .sort((a, b) => a.date.localeCompare(b.date) || a.staff.localeCompare(b.staff));
   const groups = [];
   if (group === "none") groups.push({ title: "", rows: jobs });
@@ -2634,7 +2638,7 @@ function timesheetData(){
     days: days.map((ds, k) => {
       const list = mine.filter(i => i.date === ds).sort((a, b) => mins(a.start) - mins(b.start));
       const rows = list.map(i => { const j = jobById(i.jobId);
-        return { start: i.start, end: i.end, client: j ? j.client : i.category === "leave" ? (i.title || "Leave") : "", desc: i.category === "leave" ? "" : (i.title || (j ? j.type : "")) + (j && j.ticket ? ` [${j.ticket}]` : "") }; });
+        return { start: i.start, end: i.end, client: j ? j.client : i.category === "leave" ? (i.title || "Leave") : i.other ? "Others – " + i.other : "", desc: i.category === "leave" ? "" : (i.title || (j ? j.type : "")) + (j && j.ticket ? ` [${j.ticket}]` : "") }; });
       const fullLeave = list.some(i => i.category === "leave" && mins(i.end) - mins(i.start) >= 6 * 60);
       const lunchTaken = list.some(i => mins(i.start) < 14 * 60 && mins(i.end) > 13 * 60);
       if (k < 5 && !fullLeave && !lunchTaken) {
@@ -2671,7 +2675,7 @@ async function exportTimeline(from, to){
   // Sheet 1: full schedule
   const sched = [["Date","Day","Start","End","Hours","Team member","Job title","Task","Type","Status","Needs update","Client","Filing","YA","Job due","Notes"]];
   items.forEach(i => { const m = memberById(i.memberId); const j = jobById(i.jobId);
-    sched.push([xlDate(i.date), dayName(i.date), i.start, i.end, round1(dur(i)/60), m?.name || "", m?.role || "", i.title, ({work:"Work",meeting:"Meeting",leave:"Leave",other:"Other"})[i.category] || i.category, i.category === "leave" ? "" : (STATUS[i.status] || i.status), needsUpdate(i) ? "Yes" : "", j?.client || "", j?.type || "", j?.ya || "", j?.dueDate ? xlDate(j.dueDate) : "", i.notes || ""]); });
+    sched.push([xlDate(i.date), dayName(i.date), i.start, i.end, round1(dur(i)/60), m?.name || "", m?.role || "", i.title, ({work:"Work",meeting:"Meeting",leave:"Leave",other:"Other"})[i.category] || i.category, i.category === "leave" ? "" : (STATUS[i.status] || i.status), needsUpdate(i) ? "Yes" : "", j?.client || (i.other ? "Others" : ""), j?.type || i.other || "", j?.ya || "", j?.dueDate ? xlDate(j.dueDate) : "", i.notes || ""]); });
   // Sheet 2: summary by person
   const workdays = days.filter(ds => parse(ds).getDay() % 6).length;
   const showCap = isManagerish();
@@ -3113,8 +3117,9 @@ function openTask(item, preset={}, override={}){
   ["title","memberId","category","date","start","end","status","notes"].forEach(k => f[k].value = v[k] ?? "");
   if (override.status) f.status.value = override.status;
   const jobOpts = state.jobs.filter(j => !jobClosed(j) || j.id === v.jobId).sort((a,b) => String(a.client).localeCompare(String(b.client)));
-  f.jobId.innerHTML = `<option value="">— Not linked to a client job</option>` + jobOpts.map(j => `<option value="${esc(j.id)}">${esc(jobLabel(j))}${j.dueDate ? " · due " + esc(parse(j.dueDate).toLocaleDateString(undefined,{day:"numeric",month:"short"})) : ""}</option>`).join("");
-  f.jobId.value = (item ? item.jobId : preset.jobId) || "";
+  f.jobId.innerHTML = `<option value="">— Not linked to a client job</option>` + OTHER_TASKS.map(o => `<option value="other:${esc(o)}">${esc(otherLabel(o))}</option>`).join("") + jobOpts.map(j => `<option value="${esc(j.id)}">${esc(jobLabel(j))}${j.dueDate ? " · due " + esc(parse(j.dueDate).toLocaleDateString(undefined,{day:"numeric",month:"short"})) : ""}</option>`).join("");
+  f.jobId.value = (item ? (item.jobId || (item.other ? "other:" + item.other : "")) : preset.jobId) || "";
+  f.jobId.onchange = () => { const v = f.jobId.value; if (v.startsWith("other:") && !f.title.value.trim()) f.title.value = v.slice(6); };
   if (!item && preset.jobId) { const jb = jobById(preset.jobId); if (jb) f.title.value = `${jb.type} – ${jb.client}`; }
   f.repeat.value = "0";
   $("#repeatWrap").style.display = item ? "none" : "";
@@ -3136,7 +3141,7 @@ function openTask(item, preset={}, override={}){
 $("#taskForm").addEventListener("submit", async e => {
   e.preventDefault();
   if (e.target.status.value === "cancelled" && editingItem?.status !== "cancelled" && !canCancelWork()) return $("#taskErr").textContent = "Only a manager or the Administrator can cancel a task."; const f = e.target;
-  const data = { title: f.title.value.trim(), memberId: f.memberId.value, jobId: f.jobId.value || null, category: f.category.value, date: f.date.value, start: f.start.value, end: f.end.value, status: f.status.value, notes: f.notes.value.trim() };
+  const data = { title: f.title.value.trim(), memberId: f.memberId.value, jobId: f.jobId.value && !f.jobId.value.startsWith("other:") ? f.jobId.value : null, other: f.jobId.value.startsWith("other:") ? f.jobId.value.slice(6) : null, category: f.category.value, date: f.date.value, start: f.start.value, end: f.end.value, status: f.status.value, notes: f.notes.value.trim() };
   $("#taskErr").style.color = "";
   if (!data.title) return $("#taskErr").textContent = "Give the task a name.";
   if (mins(data.end) <= mins(data.start)) return $("#taskErr").textContent = "End time must be after the start time.";
@@ -3170,7 +3175,7 @@ $("#delTask").addEventListener("click", async () => {
   try { await commit("items", editingItem.id, null); $("#taskScrim").classList.remove("on"); toast(state.isOwner ? "Task deleted — restore it from the Log book" : "Task deleted"); } catch(_) {}
 });
 $("#dupTask").addEventListener("click", () => { const src = editingItem; $("#taskScrim").classList.remove("on"); openTask(null, {}); const f = $("#taskForm");
-  ["title","memberId","category","start","end","notes","jobId"].forEach(k => f[k].value = src[k] ?? ""); f.date.value = ymd(addDays(parse(src.date),1)); $("#taskTitle").textContent = "Duplicate task"; syncJobPick(); });
+  ["title","memberId","category","start","end","notes","jobId"].forEach(k => f[k].value = src[k] ?? ""); if (!src.jobId && src.other) f.jobId.value = "other:" + src.other; f.date.value = ymd(addDays(parse(src.date),1)); $("#taskTitle").textContent = "Duplicate task"; syncJobPick(); });
 
 // ---------- member modal ----------
 let editingMember = null, pickedColor = COLORS[0];
