@@ -1206,6 +1206,7 @@ function queueReload(kind){
         else raw.jobs = rows;
       }
       derive(); checkMyAccount(); render();
+      if ($("#tsScrim").classList.contains("on")) syncTs();   // keep an open timesheet in step with task edits
     } catch (e) { if (/JWT/i.test(String(e?.message))) signOut(true); }
   }, 250);
 }
