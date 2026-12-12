@@ -712,6 +712,7 @@ table tbody tr:hover,table tr:hover td{background:rgba(139,123,255,.05)}
         <label class="fl">End<input type="time" name="end" required step="900"></label>
       </div>
       <label class="fl">Client job<span class="jobpick"><input type="text" class="jp-in" autocomplete="off" spellcheck="false" placeholder="Type to search client or job…" role="combobox" aria-autocomplete="list" aria-expanded="false"><select name="jobId" hidden tabindex="-1"></select></span></label>
+      <label class="fl">Others <span style="font-weight:400">(non-client work)</span><select name="other"></select></label>
       <label class="fl">Status<select name="status">
         <option value="planned">Planned</option><option value="progress">In progress</option>
         <option value="done">Done</option><option value="blocked">Blocked</option><option value="cancelled" id="optCancelled">Cancelled</option></select></label>
@@ -1899,7 +1900,7 @@ function logCsv(){
 }
 
 // ---------- Multi-select filters & search ----------
-const F = { people: [], branch: [], status: [], type: [], job: [], q: "", team: true };
+const F = { people: [], branch: [], status: [], type: [], job: [], other: [], q: "", team: true };
 // People filter: picking someone also shows everyone under them in the reporting line (if "include their team" is on)
 function teamOf(id){ return new Set([id, ...treeBelow(id)]); }
 function peopleSet(){
@@ -1935,7 +1936,8 @@ function schedOptions(){
     branch: BRANCHES.filter(([c]) => state.members.some(m => m.branch === c)).map(([c, n]) => [c, `${c} · ${n}`]).concat(state.members.some(m => !m.branch) ? [["__none", "No branch"]] : []),
     status: Object.entries(STATUS).concat([["leave","On leave"]]),
     type: [["work","Work"],["meeting","Meeting"],["leave","Leave / off"],["other","Other"]],
-    job: [["__none","Not linked to a job"]].concat(OTHER_TASKS.map(o => ["other:" + o, otherLabel(o)])).concat(state.jobs.slice().sort((a,b) => String(a.client).localeCompare(String(b.client))).map(j => [j.id, jobLabel(j)])),
+    other: OTHER_TASKS.map(o => [o, o]),
+    job: [["__none","Not linked to a job"]].concat(state.jobs.slice().sort((a,b) => String(a.client).localeCompare(String(b.client))).map(j => [j.id, jobLabel(j)])),
   };
 }
 function jobOptions(){
@@ -1949,7 +1951,7 @@ function jobOptions(){
     ya: [...new Set(state.jobs.map(j => j.ya).filter(Boolean))].sort().reverse().map(y => [y, "YA " + y]),
   };
 }
-const SCHED_LABELS = { people: "People", branch: "Branch", status: "Status", type: "Type", job: "Client job" };
+const SCHED_LABELS = { people: "People", branch: "Branch", status: "Status", type: "Type", job: "Client job", other: "Others" };
 const JOB_LABELS = { stage: "Stage", branch: "Branch", due: "Planned completion", type: "Filing", client: "Client", prep: "Preparer", rev: "Reviewer", ya: "YA" };
 
 function msHtml(scope, key, label, options, sel){
@@ -1991,7 +1993,7 @@ function renderJobBar(){
   $("#jobChips").innerHTML = chipsHtml("j", JF, JOB_LABELS, o);
 }
 function countActive(scope){
-  if (scope === "s") return ["people","branch","status","type","job"].filter(k => F[k].length).length + (F.q ? 1 : 0);
+  if (scope === "s") return ["people","branch","status","type","job","other"].filter(k => F[k].length).length + (F.q ? 1 : 0);
   return Object.keys(JOB_LABELS).filter(k => JF[k].length && !(k === "stage" && sameSet(JF[k], JF_DEFAULT_STAGE))).length + (JF.q ? 1 : 0);
 }
 // the predicates the views use
@@ -1999,12 +2001,14 @@ function itemMatches(i){
   const ps = peopleSet(); if (ps && !ps.has(i.memberId)) return false;
   if (F.type.length && !F.type.includes(i.category)) return false;
   if (F.status.length) { const st = i.category === "leave" ? "leave" : i.status; if (!F.status.includes(st)) return false; }
-  if (F.job.length) { const k = i.jobId && jobById(i.jobId) ? i.jobId : i.other ? "other:" + i.other : "__none"; if (!F.job.includes(k)) return false; }
+  if (F.other.length && (i.jobId || !F.other.includes(i.other))) return false;
+  if (F.job.length) { const k = i.jobId && jobById(i.jobId) ? i.jobId : "__none"; if (!F.job.includes(k)) return false; }
   if (F.q) { const j = jobById(i.jobId); const hay = [i.title, i.notes, memberById(i.memberId)?.name, j?.client, j?.type, i.other && "others " + i.other].join(" ").toLowerCase(); if (!F.q.toLowerCase().split(/\s+/).every(w => hay.includes(w))) return false; }
   return true;
 }
 function jobMatchesSched(j){
   const ps = peopleSet(); if (ps && !ps.has(j.preparerId) && !ps.has(j.reviewerId)) return false;
+  if (F.other.length) return false;   // "Others" filter = non-client work only
   if (F.job.length && !F.job.includes(j.id)) return false;
   if (F.q) { const hay = [j.client, j.type, j.notes, memberName(j.preparerId), memberName(j.reviewerId)].join(" ").toLowerCase(); if (!F.q.toLowerCase().split(/\s+/).every(w => hay.includes(w))) return false; }
   return true;
@@ -3117,9 +3121,13 @@ function openTask(item, preset={}, override={}){
   ["title","memberId","category","date","start","end","status","notes"].forEach(k => f[k].value = v[k] ?? "");
   if (override.status) f.status.value = override.status;
   const jobOpts = state.jobs.filter(j => !jobClosed(j) || j.id === v.jobId).sort((a,b) => String(a.client).localeCompare(String(b.client)));
-  f.jobId.innerHTML = `<option value="">— Not linked to a client job</option>` + OTHER_TASKS.map(o => `<option value="other:${esc(o)}">${esc(otherLabel(o))}</option>`).join("") + jobOpts.map(j => `<option value="${esc(j.id)}">${esc(jobLabel(j))}${j.dueDate ? " · due " + esc(parse(j.dueDate).toLocaleDateString(undefined,{day:"numeric",month:"short"})) : ""}</option>`).join("");
-  f.jobId.value = (item ? (item.jobId || (item.other ? "other:" + item.other : "")) : preset.jobId) || "";
-  f.jobId.onchange = () => { const v = f.jobId.value; if (v.startsWith("other:") && !f.title.value.trim()) f.title.value = v.slice(6); };
+  f.jobId.innerHTML = `<option value="">— Not linked to a client job</option>` + jobOpts.map(j => `<option value="${esc(j.id)}">${esc(jobLabel(j))}${j.dueDate ? " · due " + esc(parse(j.dueDate).toLocaleDateString(undefined,{day:"numeric",month:"short"})) : ""}</option>`).join("");
+  f.jobId.value = (item ? item.jobId : preset.jobId) || "";
+  f.other.innerHTML = `<option value="">— None</option>` + OTHER_TASKS.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("");
+  f.other.value = (item && !item.jobId && item.other) || "";
+  // a task is either client work or "Others" work: picking one clears the other
+  f.jobId.onchange = () => { if (f.jobId.value) f.other.value = ""; };
+  f.other.onchange = () => { if (f.other.value) { f.jobId.value = ""; syncJobPick(); if (!f.title.value.trim()) f.title.value = f.other.value; } };
   if (!item && preset.jobId) { const jb = jobById(preset.jobId); if (jb) f.title.value = `${jb.type} – ${jb.client}`; }
   f.repeat.value = "0";
   $("#repeatWrap").style.display = item ? "none" : "";
@@ -3141,7 +3149,7 @@ function openTask(item, preset={}, override={}){
 $("#taskForm").addEventListener("submit", async e => {
   e.preventDefault();
   if (e.target.status.value === "cancelled" && editingItem?.status !== "cancelled" && !canCancelWork()) return $("#taskErr").textContent = "Only a manager or the Administrator can cancel a task."; const f = e.target;
-  const data = { title: f.title.value.trim(), memberId: f.memberId.value, jobId: f.jobId.value && !f.jobId.value.startsWith("other:") ? f.jobId.value : null, other: f.jobId.value.startsWith("other:") ? f.jobId.value.slice(6) : null, category: f.category.value, date: f.date.value, start: f.start.value, end: f.end.value, status: f.status.value, notes: f.notes.value.trim() };
+  const data = { title: f.title.value.trim(), memberId: f.memberId.value, jobId: f.jobId.value || null, other: (!f.jobId.value && f.other.value) || null, category: f.category.value, date: f.date.value, start: f.start.value, end: f.end.value, status: f.status.value, notes: f.notes.value.trim() };
   $("#taskErr").style.color = "";
   if (!data.title) return $("#taskErr").textContent = "Give the task a name.";
   if (mins(data.end) <= mins(data.start)) return $("#taskErr").textContent = "End time must be after the start time.";
@@ -3175,7 +3183,7 @@ $("#delTask").addEventListener("click", async () => {
   try { await commit("items", editingItem.id, null); $("#taskScrim").classList.remove("on"); toast(state.isOwner ? "Task deleted — restore it from the Log book" : "Task deleted"); } catch(_) {}
 });
 $("#dupTask").addEventListener("click", () => { const src = editingItem; $("#taskScrim").classList.remove("on"); openTask(null, {}); const f = $("#taskForm");
-  ["title","memberId","category","start","end","notes","jobId"].forEach(k => f[k].value = src[k] ?? ""); if (!src.jobId && src.other) f.jobId.value = "other:" + src.other; f.date.value = ymd(addDays(parse(src.date),1)); $("#taskTitle").textContent = "Duplicate task"; syncJobPick(); });
+  ["title","memberId","category","start","end","notes","jobId"].forEach(k => f[k].value = src[k] ?? ""); f.other.value = (!src.jobId && src.other) || ""; f.date.value = ymd(addDays(parse(src.date),1)); $("#taskTitle").textContent = "Duplicate task"; syncJobPick(); });
 
 // ---------- member modal ----------
 let editingMember = null, pickedColor = COLORS[0];
@@ -3285,7 +3293,7 @@ document.addEventListener("click", e => {
     fObj(scope)[k] = all.dataset.msAll ? o.map(x => x[0]) : []; saveFilters(); render(); return; }
   const cx = t.closest("[data-chip-x]"); if (cx) { const [scope, k] = cx.dataset.chipX.split(":"); fObj(scope)[k] = k === "q" ? "" : (scope === "j" && k === "stage" ? [] : []); if (k === "q") $(scope === "s" ? "#schedQ" : "#jobQ").value = ""; saveFilters(); render(); return; }
   const ca = t.closest("[data-clear-all]"); if (ca) { const scope = ca.dataset.clearAll;
-    if (scope === "s") Object.assign(F, { people: [], branch: [], status: [], type: [], job: [], q: "" }); else Object.assign(JF, { stage: [...JF_DEFAULT_STAGE], type: [], client: [], prep: [], rev: [], due: [], ya: [], q: "" });
+    if (scope === "s") Object.assign(F, { people: [], branch: [], status: [], type: [], job: [], other: [], q: "" }); else Object.assign(JF, { stage: [...JF_DEFAULT_STAGE], type: [], client: [], prep: [], rev: [], due: [], ya: [], q: "" });
     $(scope === "s" ? "#schedQ" : "#jobQ").value = ""; openMs = null; saveFilters(); render(); return; }
   if (openMs && !t.closest(".ms")) { openMs = null; document.querySelectorAll(".ms.open").forEach(m => m.classList.remove("open")); }
 }, true);
