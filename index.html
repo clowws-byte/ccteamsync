@@ -2151,15 +2151,17 @@ async function buildTimesheetXlsx(ExcelJS, data){
 
   // ---- case box
   let r = 6;
-  ws.mergeCells(`A${r}:E${r}`); C(`A${r}`, "Case ready for preparation of tax computation :", { font: { bold: true }, fill: TS.head });
-  C(`F${r}`, "Invoice issued - Form C", { font: { bold: true }, fill: TS.head, h: "center" });
-  ws.mergeCells(`G${r}:H${r}`); C(`G${r}`, "Others", { font: { bold: true }, fill: TS.head, h: "center" });
+  const cases = tsCases(data);
+  ws.mergeCells(`A${r}:E${r}`); C(`A${r}`, "Case during the week :", { font: { bold: true }, fill: TS.head });
+  C(`F${r}`, "Hours spent this week", { font: { bold: true }, fill: TS.head, h: "center" });
+  ws.mergeCells(`G${r}:H${r}`); C(`G${r}`, "Accumulated hours", { font: { bold: true }, fill: TS.head, h: "center" });
   grid(r, 1, r, 8);
-  const nCases = Math.max(5, data.cases.length);
-  for (let k = 0; k < nCases; k++) { const rr = r + 1 + k;
-    C(`A${rr}`, k + 1, { h: "center", font: { color: { argb: "FF6B7280" } } }); ws.mergeCells(`B${rr}:E${rr}`); C(`B${rr}`, data.cases[k] || "", { indent: 1 });
-    C(`F${rr}`, ""); ws.mergeCells(`G${rr}:H${rr}`); C(`G${rr}`, "");
-    grid(rr, 1, rr, 8); ws.getRow(rr).height = 16; }
+  const nCases = Math.max(5, cases.length);
+  for (let k = 0; k < nCases; k++) { const rr = r + 1 + k; const x = cases[k];
+    C(`A${rr}`, k + 1, { h: "center", font: { color: { argb: "FF6B7280" } } }); ws.mergeCells(`B${rr}:E${rr}`); C(`B${rr}`, x ? x.name : "", { indent: 1, wrap: true });
+    C(`F${rr}`, x && x.week != null ? x.week / 1440 : "", { h: "center", fmt: "[h]:mm" });
+    ws.mergeCells(`G${rr}:H${rr}`); C(`G${rr}`, x && x.acc != null ? `${TS.hm(x.acc)}  (${x.accNote})` : "", { h: "center" });
+    grid(rr, 1, rr, 8); ws.getRow(rr).height = x && x.name.length > 70 ? 28 : 16; }
   boxRange(r, 1, r + nCases, 8);
   r += nCases + 2;
 
@@ -2171,9 +2173,7 @@ async function buildTimesheetXlsx(ExcelJS, data){
     ws.mergeCells(`B${h1}:D${h1}`); C(`B${h1}`, "Time", { font: { bold: true }, fill: TS.head, h: "center" });
     C(`B${h2}`, "From", { font: { bold: true }, fill: TS.head, h: "center" }); C(`C${h2}`, "End", { font: { bold: true }, fill: TS.head, h: "center" }); C(`D${h2}`, "Hours", { font: { bold: true }, fill: TS.head, h: "center" });
     ws.mergeCells(`E${h1}:E${h2}`); C(`E${h1}`, "Client Name", { font: { bold: true }, fill: TS.head, h: "center" });
-    ws.mergeCells(`F${h1}:F${h2}`); C(`F${h1}`, "Job Description", { font: { bold: true }, fill: TS.head, h: "center" });
-    ws.mergeCells(`G${h1}:G${h2}`); C(`G${h1}`, "Manager\nVerification", { font: { bold: true }, fill: TS.head, h: "center", wrap: true });
-    ws.mergeCells(`H${h1}:H${h2}`); C(`H${h1}`, "Date of\nVerification", { font: { bold: true }, fill: TS.head, h: "center", wrap: true });
+    ws.mergeCells(`F${h1}:H${h2}`); C(`F${h1}`, "Job Description", { font: { bold: true }, fill: TS.head, h: "center" });
     grid(h1, 1, h2, 8); ws.getRow(h1).height = 16; ws.getRow(h2).height = 16;
     const rows = day.rows.slice(); const n = Math.max(TS.minRows, rows.length);
     const s = h2 + 1, e = s + n - 1;
@@ -2183,10 +2183,9 @@ async function buildTimesheetXlsx(ExcelJS, data){
       C(`C${rr}`, x && x.end ? TS.mins(x.end) / 1440 : null, { ...st, h: "center", fmt: "h:mm AM/PM" });
       C(`D${rr}`, { formula: `IF(OR(B${rr}="",C${rr}=""),"",C${rr}-B${rr})`, result: x && x.start ? TS.rowMins(x) / 1440 : "" }, { ...st, h: "center", fmt: "[h]:mm" });
       C(`E${rr}`, x ? x.client || "" : "", { ...st, wrap: true, indent: 1 });
-      C(`F${rr}`, x ? x.desc || "" : "", { ...st, wrap: true, indent: 1 });
-      const lines = Math.max(1, Math.ceil(String(x ? x.client || "" : "").length / 36), Math.ceil(String(x ? x.desc || "" : "").length / 42)); ws.getRow(rr).height = Math.max(17, lines * 13 + 4); }
+      ws.mergeCells(`F${rr}:H${rr}`); C(`F${rr}`, x ? x.desc || "" : "", { ...st, wrap: true, indent: 1 });
+      const lines = Math.max(1, Math.ceil(String(x ? x.client || "" : "").length / 36), Math.ceil(String(x ? x.desc || "" : "").length / 64)); ws.getRow(rr).height = Math.max(17, lines * 13 + 4); }
     ws.mergeCells(`A${s}:A${e}`); const dc = C(`A${s}`, serial(day.date), { h: "center", fmt: "ddd, dd/mm/yyyy", wrap: true, font: { bold: true } });
-    ws.mergeCells(`G${s}:G${e}`); C(`G${s}`, ""); ws.mergeCells(`H${s}:H${e}`); C(`H${s}`, "");
     grid(s, 1, e, 8);
     // day total
     const t = e + 1; ws.mergeCells(`A${t}:C${t}`); C(`A${t}`, "Total hours (excluding lunch)", { font: { bold: true }, fill: TS.total, h: "right" });
@@ -2230,13 +2229,14 @@ function buildTimesheetPdf(jsPDF, data){
   doc.setFont("helvetica", "bold"); doc.text("Duration:", M, 91); doc.setFont("helvetica", "normal"); doc.text(`From  ${TS.dmy(data.from)}   To  ${TS.dmy(data.to)}`, M + 70, 91);
   const base = { theme: "grid", margin: { left: M, right: M }, styles: { font: "helvetica", fontSize: 8.5, cellPadding: 3, lineColor: line, lineWidth: .5, textColor: ink, valign: "middle" },
     headStyles: { fillColor: head, textColor: ink, fontStyle: "bold", halign: "center", lineColor: line, lineWidth: .5 } };
-  const nCases = Math.max(5, data.cases.length);
+  const cases = tsCases(data), nCases = Math.max(5, cases.length);
   doc.autoTable({ ...base, startY: 102,
-    head: [[{ content: "Case ready for preparation of tax computation :", colSpan: 2, styles: { halign: "left" } }, "Invoice issued - Form C", "Others"]],
-    body: [...Array(nCases)].map((_, k) => [{ content: String(k + 1), styles: { halign: "center", textColor: [107, 114, 128] } }, data.cases[k] || "", "", ""]),
-    columnStyles: { 0: { cellWidth: 22 }, 2: { cellWidth: 120 }, 3: { cellWidth: 110 } } });
+    head: [[{ content: "Case during the week :", colSpan: 2, styles: { halign: "left" } }, "Hours spent\nthis week", "Accumulated hours"]],
+    body: [...Array(nCases)].map((_, k) => { const x = cases[k]; return [{ content: String(k + 1), styles: { halign: "center", textColor: [107, 114, 128] } }, x ? x.name : "",
+      { content: x ? tsH(x.week) : "", styles: { halign: "center" } }, { content: x && x.acc != null ? `${TS.hm(x.acc)}\n(${x.accNote})` : "", styles: { halign: "center" } }]; }),
+    columnStyles: { 0: { cellWidth: 22 }, 2: { cellWidth: 80 }, 3: { cellWidth: 110 } } });
   let y = doc.lastAutoTable.finalY + 14;
-  const cw = { 0: { cellWidth: 62, halign: "center", fontStyle: "bold" }, 1: { cellWidth: 48, halign: "center" }, 2: { cellWidth: 48, halign: "center" }, 3: { cellWidth: 34, halign: "center" }, 4: { cellWidth: 100 }, 6: { cellWidth: 54 }, 7: { cellWidth: 54 } };
+  const cw = { 0: { cellWidth: 62, halign: "center", fontStyle: "bold" }, 1: { cellWidth: 48, halign: "center" }, 2: { cellWidth: 48, halign: "center" }, 3: { cellWidth: 34, halign: "center" }, 4: { cellWidth: 150 } };
   for (const day of data.days) {
     const n = Math.max(TS.minRows, day.rows.length);
     const body = [];
@@ -2245,13 +2245,11 @@ function buildTimesheetPdf(jsPDF, data){
       if (k === 0) row.push({ content: `${TS.dayLabel(day.date)}\n${TS.dmy(day.date)}`, rowSpan: n, styles: { valign: "middle" } });
       row.push({ content: x && x.start ? TS.t12(x.start) : "", styles: st }, { content: x && x.end ? TS.t12(x.end) : "", styles: st },
         { content: x && x.start ? TS.hm(TS.rowMins(x)) : "", styles: st }, { content: x ? x.client || "" : "", styles: st }, { content: x ? x.desc || "" : "", styles: st });
-      if (k === 0) row.push({ content: "", rowSpan: n }, { content: "", rowSpan: n });
       body.push(row); }
     body.push([{ content: "Total hours (excluding lunch)", colSpan: 3, styles: { halign: "right", fontStyle: "bold", fillColor: [247, 251, 252] } },
-      { content: TS.hm(TS.dayMins(day)), styles: { halign: "center", fontStyle: "bold", fillColor: [247, 251, 252] } }, { content: "", colSpan: 4, styles: { fillColor: [247, 251, 252] } }]);
+      { content: TS.hm(TS.dayMins(day)), styles: { halign: "center", fontStyle: "bold", fillColor: [247, 251, 252] } }, { content: "", colSpan: 2, styles: { fillColor: [247, 251, 252] } }]);
     doc.autoTable({ ...base, startY: y, rowPageBreak: "avoid",
-      head: [[{ content: "Date", rowSpan: 2, styles: { valign: "middle" } }, { content: "Time", colSpan: 3 }, { content: "Client Name", rowSpan: 2, styles: { valign: "middle" } }, { content: "Job Description", rowSpan: 2, styles: { valign: "middle" } },
-        { content: "Manager\nVerification", rowSpan: 2, styles: { valign: "middle" } }, { content: "Date of\nVerification", rowSpan: 2, styles: { valign: "middle" } }], ["From", "End", "Hours"]],
+      head: [[{ content: "Date", rowSpan: 2, styles: { valign: "middle" } }, { content: "Time", colSpan: 3 }, { content: "Client Name", rowSpan: 2, styles: { valign: "middle" } }, { content: "Job Description", rowSpan: 2, styles: { valign: "middle" } }], ["From", "End", "Hours"]],
       body, columnStyles: cw,
       didDrawPage: () => {} , pageBreak: (doc.internal.pageSize.getHeight() - y < 60 + n * 16) ? "always" : "auto" });
     y = doc.lastAutoTable.finalY + 12;
@@ -2275,16 +2273,16 @@ function timesheetPreviewHtml(data, esc){
     for (let k = 0; k < n; k++) { const x = day.rows[k];
       h += `<tr class="${x && x.lunch ? "lunch" : ""}">${k === 0 ? `<td rowspan="${n}" class="dt"><b>${esc(TS.dayLabel(day.date))}</b><br>${TS.dmy(day.date)}</td>` : ""}
         <td class="c">${x && x.start ? TS.t12(x.start) : ""}</td><td class="c">${x && x.end ? TS.t12(x.end) : ""}</td><td class="c">${x && x.start ? TS.hm(TS.rowMins(x)) : ""}</td>
-        <td>${esc(x ? x.client || "" : "")}</td><td>${esc(x ? x.desc || "" : "")}</td>${k === 0 ? `<td rowspan="${n}"></td><td rowspan="${n}"></td>` : ""}</tr>`; }
-    return h + `<tr class="tot"><td colspan="3" class="r">Total hours (excluding lunch)</td><td class="c">${TS.hm(TS.dayMins(day))}</td><td colspan="4"></td></tr>`; };
+        <td>${esc(x ? x.client || "" : "")}</td><td>${esc(x ? x.desc || "" : "")}</td></tr>`; }
+    return h + `<tr class="tot"><td colspan="3" class="r">Total hours (excluding lunch)</td><td class="c">${TS.hm(TS.dayMins(day))}</td><td colspan="2"></td></tr>`; };
   const week = data.days.reduce((a, d) => a + TS.dayMins(d), 0);
   return `<div class="tsp">
     <div class="tsp-t">Weekly Time-sheet</div><div class="tsp-red">* Time sheet need to be verified by Tax Manager of the Branch on the next working day *</div>
     <div class="tsp-banner" style="color:#${tsSignInfo(data).color.slice(2)}">${esc(tsSignInfo(data).banner)}</div>
     <div class="tsp-meta"><b>Staff name:</b> ${esc(data.name)} &nbsp; · &nbsp; <b>Duration:</b> ${TS.dmy(data.from)} – ${TS.dmy(data.to)} &nbsp; · &nbsp; <b>Week total:</b> ${TS.hm(week)}</div>
-    <table><thead><tr><th colspan="2" class="l">Case ready for preparation of tax computation</th><th>Invoice issued - Form C</th><th>Others</th></tr></thead><tbody>
-    ${[...Array(Math.max(5, data.cases.length))].map((_, k) => `<tr><td class="c n">${k + 1}</td><td>${esc(data.cases[k] || "")}</td><td></td><td></td></tr>`).join("")}</tbody></table>
-    ${data.days.map(d => `<table class="day"><colgroup><col style="width:12%"><col style="width:9%"><col style="width:9%"><col style="width:7%"><col style="width:22%"><col style="width:25%"><col style="width:8%"><col style="width:8%"></colgroup><thead><tr><th rowspan="2">Date</th><th colspan="3">Time</th><th rowspan="2">Client Name</th><th rowspan="2">Job Description</th><th rowspan="2">Manager<br>Verification</th><th rowspan="2">Date of<br>Verification</th></tr><tr><th>From</th><th>End</th><th>Hours</th></tr></thead><tbody>${rowsHtml(d)}</tbody></table>`).join("")}
+    <table><thead><tr><th colspan="2" class="l">Case during the week</th><th>Hours spent this week</th><th>Accumulated hours</th></tr></thead><tbody>
+    ${(cs => [...Array(Math.max(5, cs.length))].map((_, k) => { const x = cs[k]; return `<tr><td class="c n">${k + 1}</td><td>${esc(x ? x.name : "")}</td><td class="c">${x ? tsH(x.week) : ""}</td><td class="c">${x && x.acc != null ? `${TS.hm(x.acc)} <span style="color:#6b7280;font-size:11px">(${esc(x.accNote)})</span>` : ""}</td></tr>`; }).join(""))(tsCases(data))}</tbody></table>
+    ${data.days.map(d => `<table class="day"><colgroup><col style="width:12%"><col style="width:9%"><col style="width:9%"><col style="width:7%"><col style="width:25%"><col style="width:38%"></colgroup><thead><tr><th rowspan="2">Date</th><th colspan="3">Time</th><th rowspan="2">Client Name</th><th rowspan="2">Job Description</th></tr><tr><th>From</th><th>End</th><th>Hours</th></tr></thead><tbody>${rowsHtml(d)}</tbody></table>`).join("")}
   </div>`;
 }
 
@@ -2630,6 +2628,26 @@ async function withdrawTimesheet(){
   const { error } = await sb.from("timesheets").delete().eq("id", rec.id); if (error) return $("#tsErr").textContent = "Couldn't withdraw: " + error.message;
   await loadTimesheets(); syncTs(); toast("Submission withdrawn");
 }
+// "Case during the week": every client job / Others item this person logged time on in the week.
+// week = their hours that week; acc = their hours on the job since it started (client jobs) or in that calendar month (Others)
+function tsCaseRows(m, days7){
+  const counts = i => i.memberId === m.id && i.status !== "cancelled" && i.category !== "leave";
+  const all = (state.allItems || state.items).filter(counts);
+  const wk = all.filter(i => i.date >= days7[0] && i.date <= days7[6]);
+  const d0 = parse(days7[0]), mFrom = ymd(new Date(d0.getFullYear(), d0.getMonth(), 1)), mTo = ymd(new Date(d0.getFullYear(), d0.getMonth() + 1, 0));
+  const monthName = d0.toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+  const out = new Map();
+  wk.forEach(i => { const j = jobById(i.jobId); const key = j ? "j:" + j.id : i.other ? "o:" + i.other : null; if (!key) return;
+    if (!out.has(key)) {
+      const acc = j ? all.filter(x => x.jobId === j.id) : all.filter(x => !x.jobId && x.other === i.other && x.date >= mFrom && x.date <= mTo);
+      out.set(key, { name: j ? `${j.client} - ${j.type}${j.ya ? " YA " + j.ya : ""}${j.ticket ? ` [${j.ticket}]` : ""}` : `Others – ${i.other}`,
+        accNote: j ? "since job started" : monthName, week: 0, acc: acc.reduce((s, x) => s + dur(x), 0), other: !j }); }
+    out.get(key).week += dur(i); });
+  return [...out.values()].sort((a, b) => (a.other - b.other) || b.week - a.week);
+}
+// older submitted timesheets only stored case names
+const tsCases = data => data.caseRows || (data.cases || []).map(name => ({ name, week: null, acc: null, accNote: "" }));
+const tsH = v => v == null ? "" : TS.hm(v);
 function timesheetData(){
   const m = memberById($("#tsWho").value); if (!m) return null;
   const days7 = tsWeekDays();
@@ -2637,8 +2655,7 @@ function timesheetData(){
   const days = days7.filter((ds, k) => k < 5 || mine.some(i => i.date === ds));
   const data = { name: m.private ? "Administrator" : m.name, from: days7[0], to: days7[4],
     submit: parse(ymd(addDays(parse(days7[0]), 7))).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
-    cases: state.jobs.filter(j => j.preparerId === m.id && /form c/i.test(j.type || "") && (j.stage === "todo" || j.stage === "prep" || !j.stage))
-      .sort((a, b) => String(a.dueDate || "9").localeCompare(String(b.dueDate || "9"))).map(j => `${j.client} - ${j.type}${j.ya ? " YA " + j.ya : ""}`),
+    cases: [], caseRows: tsCaseRows(m, days7),
     days: days.map((ds, k) => {
       const list = mine.filter(i => i.date === ds).sort((a, b) => mins(a.start) - mins(b.start));
       const rows = list.map(i => { const j = jobById(i.jobId);
