@@ -1161,10 +1161,17 @@ async function logChange(e){
 function showNotice(t){ const n = $("#notice"); n.textContent = t; n.style.display = t ? "block" : "none"; }
 
 // ---------- loading & live updates ----------
+// The server sends at most 1,000 rows per request, so read in pages until everything has arrived
+// (otherwise people who can see the whole firm — e.g. the Administrator — silently miss tasks).
 async function loadTable(t){
-  const { data, error } = await sb.from(t).select("id,data").limit(10000);
-  if (error) throw error;
-  return data.map(r => ({ id: r.id, ...r.data }));
+  const PAGE = 1000, out = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await sb.from(t).select("id,data").order("id").range(from, from + PAGE - 1);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < PAGE) break;
+  }
+  return out.map(r => ({ id: r.id, ...r.data }));
 }
 async function loadLog(){
   if (!state.isOwner) { state.log = []; return; }
